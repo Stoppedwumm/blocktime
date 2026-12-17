@@ -1,0 +1,9 @@
+.gradle/
+build/
+run/
+*.class
+__pycache__/
+users.json
+blocktime.properties
+.env
+.idea/
