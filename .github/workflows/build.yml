@@ -19,7 +19,13 @@ jobs:
         with:
           name: Blocktime-Fabric-1.21.11
           path: build/libs/*.jar
-      - run: for file in media-link/*.js; do node --check "$file"; done
+      - name: Test Media Link pairing and automatic tabs
+        run: |
+          for file in media-link/*.js; do node --check "$file"; done
+          gson=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.google.code.gson/gson" -name 'gson-*.jar' | sort -V | tail -1)
+          export CLASSPATH="build/media-tests:build/classes/java/main:$gson"
+          javac -proc:none -d build/media-tests tests/media/PairFixture.java
+          node tests/media/pair.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: Blocktime-Media-Link

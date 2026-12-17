@@ -17,11 +17,17 @@ final class Media {
     private List<MediaBridge.Result> matches=List.of();
     private boolean waiting;
 
-    void open(boolean music) {
+    void open(boolean music,java.nio.file.Path config) {
         channel=music ? bridge.music : bridge.video;
         mode=Mode.PLAYER;
         selected=0;
-        bridge.show(channel);
+        bridge.show(channel,config);
+    }
+    void tick(java.util.function.Consumer<java.net.URI> launch) {
+        if (bridge.shouldLaunch()) {
+            var uri=java.net.URI.create(channel==bridge.music ? "https://music.youtube.com/" : "https://www.youtube.com/");
+            Thread.startVirtualThread(() -> launch.accept(uri));
+        }
     }
     void hide() { bridge.hide(); }
     void close() { bridge.close(); }
@@ -29,7 +35,10 @@ final class Media {
         channel.commands.offer(new MediaBridge.Command(action,value));
     }
     boolean press(int key) {
-        if (!channel.online()) return key==3;
+        if (!channel.online()) {
+            if (key==4 && bridge.paired()) bridge.forget();
+            return key==3;
+        }
         if (mode==Mode.SEARCH) {
             if (key!=5) {
                 cursor=Math.floorMod(cursor+switch(key) {case 1 -> -5; case 2 -> 5; case 3 -> -1; default -> 1;},40);
@@ -84,8 +93,9 @@ final class Media {
             if (bridge.code()==null) h.small("Port 38761 busy",61,122,WHITE);
             else {
                 h.small(music ? "music.youtube.com" : "www.youtube.com",61,108,WHITE);
-                h.small("Pair in extension",61,124,WHITE);
+                h.small(bridge.paired() ? "Reconnecting..." : "Pair in extension",61,124,WHITE);
                 h.label(bridge.code(),61,145,WHITE);
+                if (bridge.paired()) h.small("Right: unpair",61,170,ORANGE);
             }
             h.finish("< Home");
         } else if (mode==Mode.SEARCH) {
@@ -119,7 +129,7 @@ final class Media {
                 for (int j=0;j<12;j++) h.box(56+j,70+j,1,22-j*2,0,WHITE);
             }
             h.small(window(t.title()),61,116,WHITE);
-            h.small(window(t.artist()),61,127,0xffc7c7d4);
+            h.small(!music && !t.sharing() ? "Click Share video" : window(t.artist()),61,127,0xffc7c7d4);
             h.box(12,140,98,3,1,0xff474751);
             if (t.duration()>0) h.box(12,140,(int)Math.clamp(98L*t.elapsed()/t.duration(),0,98),3,0,RED);
             h.small(time(t.elapsed())+" / "+time(t.duration()),61,148,WHITE);

@@ -46,6 +46,7 @@ async function poll(s) {
     s.crop=state.crop;
     s.updated=performance.now();
     if (!state.loading) {
+      state.sharing=!!s.video;
       const response=await post(s,s.kind,JSON.stringify(state));
       const data=await response.json();
       s.visible=data.visible;
@@ -74,6 +75,11 @@ async function start(s) {
 }
 
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{
+  if (msg.type==="attached") {
+    const s=sessions.get(msg.kind);
+    reply(s ? {tab:s.tab,sharing:!!s.video} : null);
+    return;
+  }
   if (msg.type==="remove") { stop(sessions.get(msg.kind)); reply(true); }
   if (msg.type==="loading" || msg.type==="closed") {
     for (const s of sessions.values()) if (s.tab===msg.tab) {

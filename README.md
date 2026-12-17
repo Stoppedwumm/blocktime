@@ -18,8 +18,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.5.0.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.5.0.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.5.1.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.5.1.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -95,34 +95,51 @@ YouTube Music track details. No BLOVOIP connection or API key is needed.
    use the repository's `media-link` folder. Open `chrome://extensions`,
    turn on Developer mode, click **Load unpacked** and select the folder
    containing `manifest.json`. Pin **Blocktime Media Link**.
-2. In a Minecraft world, open the phone and select **YouTube** or **Music**.
-   Note the eight-digit session code. Leave the world running.
-3. Open a video on https://www.youtube.com/ or a song on https://music.youtube.com/
-   in Chrome. Start it, click the extension on that tab, enter the code and
-   select **Connect this tab**. Repeat in the other tab to use both apps.
+2. Upgrade the extension and the mod together. If you already installed Media
+   Link, replace the contents of its original folder and click Reload on
+   `chrome://extensions`. Accept the new storage and alarm permissions.
+3. Open either phone media app in a world. Enter its eight-digit code in the
+   extension and click **Pair this browser** once. The pairing covers both
+   apps and survives world changes and restarts. On later visits, the extension
+   reuses the site's tab, preferring one playing audio, or opens a background
+   tab. Closing it deliberately keeps it closed until you reopen the phone app.
+   If the extension doesn't answer within five seconds, Minecraft opens the
+   site once in your default browser. Set your paired Chrome profile as the
+   default for automatic startup when Chrome is closed.
+
+   YouTube controls and Music reconnect automatically. Chrome requires user
+   activation to capture a new tab. For live frames, select the YouTube tab,
+   click the extension and choose **Share video**. No new code is needed.
+   Playback may still require pressing Play.
 4. Return to Minecraft. Up/Down cycles actions. Alt/Option or Right activates
    play/pause, next, previous, 10-second seeks, volume, search or results.
    Left goes back. Search uses the arrow keypad, underscore for space and Go
    to submit. Choose a result to load it in the paired tab. Searching navigates
    that tab, so it can interrupt playback. Results lists up to 15 visible links.
 5. Opening another phone app or putting the phone away stops frame delivery.
-   The browser can keep playing. Choose **Disconnect both apps** in the
-   extension to end tab sharing. Leaving the world closes the bridge.
-   Reconnect with the new code when you rejoin.
+   The browser can keep playing. Leaving the world closes the bridge and
+   stops capture. To revoke access, choose **Forget pairing** in the extension
+   while the media app is open. If Minecraft was offline when you removed the
+   pairing, press Right on the phone's reconnect screen to clear its key.
+
+The eight-digit code is exchanged for a random key in the local Chrome profile
+and `config/blocktime-media.key`. Keep that file private. The extension checks
+the local bridge for the selected app while paired. It only creates tabs when
+the phone requests them. A new pairing replaces the previous browser's key.
 
 The bridge listens only on 127.0.0.1 port 38761 after opening a media app.
 Don't share the pairing code. Chrome captures the selected YouTube tab and
 crops to the visible video area before sending 108×61 previews locally at
 up to about 11 fps. Anything over that area may appear in the preview.
 Music sends metadata only. Names, results and playback state are exchanged
-locally. No credentials, video files or songs are saved by the mod.
+locally. No YouTube credentials, video files or songs are saved by the mod.
 
 Keep the player fully visible in its tab. If playback is blocked, interact
 with the tab first and handle consent or sign-in there. Protected content
 may appear black. Site layout changes, ad breaks, browser permissions or
 unavailable player buttons may limit controls. Previous restarts the current
 track if the player has no previous button. The mod does not unlock Premium
-features. Switching the selected tab away from YouTube ends the connection.
+features. Navigating away stops sharing that tab.
 
 ## NeoForge settings
 

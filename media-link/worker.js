@@ -1,24 +1,139 @@
 const originFor = {video:"https://www.youtube.com", music:"https://music.youtube.com"};
 const local = "http://127.0.0.1:38761";
+const alarm = "blocktime-reconnect";
+let timer, lastRequest, lastAttempt, pending=Promise.resolve();
 
-async function connect({tab,code}) {
-  const url = new URL((await chrome.tabs.get(tab)).url);
-  const kind = Object.keys(originFor).find(k => originFor[k] === url.origin);
-  if (!kind) throw Error("Open YouTube or YouTube Music in this tab first.");
-  const check = await fetch(local+"/pair", {
-    method:"POST", headers:{"X-Blocktime":code}, redirect:"error", signal:AbortSignal.timeout(3000)
+// Serialize changes so an automatic reconnect cannot replace a manual video share.
+function serial(work) {
+  const result=pending.then(work);
+  pending=result.catch(()=>{});
+  return result;
+}
+
+async function request(path,token) {
+  const response=await fetch(local+"/"+path, {
+    method:"POST", headers:token ? {"X-Blocktime":token} : {}, redirect:"error",
+    cache:"no-store", signal:AbortSignal.timeout(2500)
   });
-  if (!check.ok) throw Error("Check the phone code and try again.");
-  if (!(await chrome.runtime.getContexts({contextTypes:["OFFSCREEN_DOCUMENT"]})).length) {
+  if (!response.ok) throw Error(path==="pair" ? "Check the phone code and try again." : "Link unavailable");
+  if (response.status!==204) return response.json();
+}
+
+async function offscreen() {
+  return (await chrome.runtime.getContexts({contextTypes:["OFFSCREEN_DOCUMENT"]})).length>0;
+}
+
+async function attach(kind,tab,token,share=false) {
+  if (!await offscreen()) {
     await chrome.offscreen.createDocument({
       url:"link.html", reasons:["USER_MEDIA"],
       justification:"Show the selected YouTube tab's player on the local Blocktime handset."
     });
   }
+  const current=await chrome.runtime.sendMessage({type:"attached",kind});
+  if (current?.tab===tab && (!share || current.sharing)) return "Connected";
   await chrome.runtime.sendMessage({type:"remove",kind});
-  const streamId = kind==="video" ? await chrome.tabCapture.getMediaStreamId({targetTabId:tab}) : null;
-  return await chrome.runtime.sendMessage({type:"start",kind,tab,code,streamId});
+  let streamId=null;
+  if (share) {
+    try { streamId=await chrome.tabCapture.getMediaStreamId({targetTabId:tab}); }
+    catch { /* Playback controls work even when Chrome denies capture. */ }
+  }
+  const result=await chrome.runtime.sendMessage({type:"start",kind,tab,code:token,streamId});
+  if (share && !streamId) return "Controls connected. Click Share video on the YouTube tab to retry.";
+  return result;
 }
+
+async function demand(token) {
+  // Check that this is the paired Minecraft instance before sending the secret.
+  if (await request("identity")!==token.slice(0,16)) throw Error("Different instance");
+  return request("demand",token);
+}
+
+async function ensureTab(token,kind,id) {
+  if (!originFor[kind]) return;
+  const tabs=await chrome.tabs.query({url:originFor[kind]+"/*"});
+  if (await offscreen()) {
+    const current=await chrome.runtime.sendMessage({type:"attached",kind});
+    if (current && tabs.some(t=>t.id===current.tab)) {
+      lastRequest=id;
+      return;
+    }
+  }
+  // Closing a tab deliberately should not trigger a loop. Reopening the phone
+  // app creates a fresh request, even if it is the same site.
+  if (!tabs.length && lastRequest===id) return;
+  let tab=tabs.find(t=>t.audible) || tabs.find(t=>t.active) || tabs[0];
+  if (!tab) {
+    tab=await chrome.tabs.create({url:originFor[kind]+"/",active:false});
+  }
+  lastRequest=id;
+  if (tab.discarded) await chrome.tabs.reload(tab.id);
+  if (!tab.url || tab.status==="loading" || tab.discarded) return;
+  await attach(kind,tab.id,token);
+}
+
+async function reconnect() {
+  clearTimeout(timer);
+  const {token}=await chrome.storage.local.get("token");
+  if (!token) return;
+  try {
+    const state=await demand(token);
+    if (state.kind) await ensureTab(token,state.kind,state.request);
+    lastAttempt=true;
+  } catch {
+    // Minecraft is usually closed. Keep the saved link for the next launch.
+    lastAttempt=false;
+  }
+  timer=setTimeout(()=>serial(reconnect),lastAttempt ? 1200 : 2000);
+}
+
+async function connect({tab,code}) {
+  let {token}=await chrome.storage.local.get("token");
+  if (code) {
+    token=await request("pair",code);
+    if (!/^[a-f0-9]{64}$/.test(token)) throw Error("Update the Blocktime mod.");
+    await chrome.storage.local.set({token});
+    if (await offscreen()) await chrome.offscreen.closeDocument();
+    lastRequest=null;
+    await chrome.alarms.create(alarm,{periodInMinutes:1});
+  }
+  if (!token) throw Error("Enter the code from the phone.");
+  const state=await demand(token);
+  const info=await chrome.tabs.get(tab);
+  const kind=Object.keys(originFor).find(k=>info.url?.startsWith(originFor[k]+"/"));
+  try {
+    if (kind) {
+      const result=await attach(kind,tab,token,kind==="video");
+      if (state.kind===kind) lastRequest=state.request;
+      return result;
+    }
+    await ensureTab(token,state.kind,state.request);
+    return "Paired. For video, click Share video on the YouTube tab.";
+  } finally {
+    clearTimeout(timer);
+    timer=setTimeout(()=>serial(reconnect),1200);
+  }
+}
+
+async function disconnect() {
+  clearTimeout(timer);
+  await chrome.alarms.clear(alarm);
+  const {token}=await chrome.storage.local.get("token");
+  await chrome.storage.local.remove("token");
+  if (await offscreen()) await chrome.offscreen.closeDocument();
+  if (token) {
+    try {
+      if (await request("identity")===token.slice(0,16)) await request("forget",token);
+      else return "Forgot browser pairing. Press Right on the phone's reconnect screen to clear its key.";
+    } catch { return "Forgot browser pairing. Press Right on the phone's reconnect screen to clear its key."; }
+  }
+  return "Pairing removed";
+}
+
+chrome.runtime.onStartup.addListener(()=>serial(reconnect));
+chrome.alarms.onAlarm.addListener(a=>{if(a.name===alarm) serial(reconnect);});
+chrome.storage.local.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"});
+serial(reconnect);
 
 // Executed only in the explicitly paired tab, in Chrome's isolated world.
 function readPlayer(origin,command) {
@@ -94,9 +209,9 @@ async function inspect({tab,kind,command}) {
 
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
   if (sender.id!==chrome.runtime.id) return;
-  if (message.type==="connect") connect(message).then(reply,e=>reply(e.message));
+  if (message.type==="connect") serial(()=>connect(message)).then(reply,e=>reply(e.message));
   else if (message.type==="inspect") inspect(message).then(reply,()=>reply(null));
-  else if (message.type==="disconnect") chrome.offscreen.closeDocument().then(()=>reply(true),()=>reply(false));
+  else if (message.type==="disconnect") serial(disconnect).then(reply,e=>reply(e.message));
   else return;
   return true;
 });

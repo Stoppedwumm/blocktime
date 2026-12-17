@@ -118,6 +118,7 @@ public final class Phone {
                          mc.getUser().getName(),address);
         }
         if (playing) {
+            if (visible && isMedia()) media.tick(uri -> net.minecraft.util.Util.getPlatform().openUri(uri));
             if (visible && page.equals("Arcade") && mc.screen == null) arcade.tick();
             String[] s = link.state;
             if (!visible && busy(s) && mc.player.tickCount % 20 == 0) {
@@ -224,7 +225,7 @@ public final class Phone {
         switch (page) {
             case "Home" -> {
                 if (index>=6) {
-                    if (index>=9) media.open(index==10);
+                    if (index>=9) media.open(index==10,mc.gameDirectory.toPath().resolve("config"));
                     if (index==6) gallery.open(mc.gameDirectory.toPath().resolve("screenshots"));
                     if (index==7) recipes.open(RecipeIndex.read(mc));
                     open(choice);

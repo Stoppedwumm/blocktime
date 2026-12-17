@@ -11,3 +11,4 @@ blocktime.properties
 
 *.sqlite3*
 blocktime-keys/
+blocktime-media.key

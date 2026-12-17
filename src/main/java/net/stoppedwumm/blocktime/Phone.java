@@ -88,6 +88,7 @@ public final class Phone implements ClientModInitializer {
                          mc.getSession().getUsername(),address);
         }
         if (playing) {
+            if (visible && isMedia()) media.tick(uri -> net.minecraft.util.Util.getOperatingSystem().open(uri));
             if (visible && page.equals("Arcade") && mc.currentScreen == null) arcade.tick();
             String[] s = link.state;
             if (!visible && busy(s) && mc.player.age % 20 == 0) {
@@ -194,7 +195,7 @@ public final class Phone implements ClientModInitializer {
         switch (page) {
             case "Home" -> {
                 if (index>=6) {
-                    if (index>=9) media.open(index==10);
+                    if (index>=9) media.open(index==10,mc.runDirectory.toPath().resolve("config"));
                     if (index==6) gallery.open(mc.runDirectory.toPath().resolve("screenshots"));
                     if (index==7) recipes.open(RecipeIndex.read(mc));
                     open(choice);
