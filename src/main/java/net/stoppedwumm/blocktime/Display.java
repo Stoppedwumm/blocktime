@@ -44,9 +44,13 @@ public final class Display {
         });
         pose.translate(0,0,.95f);
         for (var label : panel.labels) {
+            pose.push();
+            pose.translate(label.x(),label.y(),0);
+            pose.scale(label.scale(),label.scale(),1);
             String text = mc.textRenderer.trimToWidth(label.text(),100);
-            queue.submitText(pose,label.x()-mc.textRenderer.getWidth(text)/2f,label.y(),
+            queue.submitText(pose,-mc.textRenderer.getWidth(text)/2f,0,
                 Text.literal(text).asOrderedText(),false,TextRenderer.TextLayerType.NORMAL,LIT,label.color(),0,0);
+            pose.pop();
         }
         pose.pop();
     }

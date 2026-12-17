@@ -27,6 +27,9 @@ public final class Phone {
     private int index;
     private Link link;
     private final Rooms rooms=new Rooms();
+    private final Gallery gallery = new Gallery();
+    private final Recipes recipes = new Recipes();
+    private final Calculator calc = new Calculator();
     private final Arcade arcade=new Arcade();
     private final Contacts contacts = new Contacts(() -> {
         var connection = Minecraft.getInstance().getConnection();
@@ -75,7 +78,10 @@ public final class Phone {
     static void paint(Handset display) {
         var p = instance;
         String confirm = p.keys[5].getTranslatedKeyMessage().getString();
-        if (p.page.equals("Arcade")) p.arcade.draw(display,p.link,confirm);
+        if (p.page.equals("Gallery")) p.gallery.draw(display,p.link,confirm);
+        else if (p.page.equals("Recipes")) p.recipes.draw(display,p.link,confirm);
+        else if (p.page.equals("Calc")) p.calc.draw(display,p.link,confirm);
+        else if (p.page.equals("Arcade")) p.arcade.draw(display,p.link,confirm);
         else if (p.page.equals("Groups") || p.live()) p.rooms.draw(display,p.link,confirm);
         else if (p.page.equals("Contacts")) p.contacts.draw(display,p.link,confirm);
         else {
@@ -137,7 +143,7 @@ public final class Phone {
         }
     }
 
-    private void hide(Minecraft mc) { visible = false; exitCamera(mc); }
+    private void hide(Minecraft mc) { visible = false; exitCamera(mc); open("Home"); }
     private void exitCamera(Minecraft mc) {
         if (camera) {
             camera = capture = false;
@@ -146,6 +152,8 @@ public final class Phone {
         }
     }
     private void open(String p) {
+        if (page.equals("Gallery")) gallery.close();
+        if (page.equals("Recipes")) recipes.close();
         page=p;
         index=0;
         if (p.equals("Groups")) rooms.open("Rooms");
@@ -162,13 +170,22 @@ public final class Phone {
                 case "outgoing" -> new String[]{"Cancel"};
                 default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
             };
-            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade"};
+            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade","Gallery","Recipes","Calc"};
         };
     }
 
     private void navigate(Minecraft mc, int key) {
         String[] s = link.state;
         if (busy(s) != page.equals("Call") || !last.equals(s[0])) return;
+        if (page.equals("Gallery") || page.equals("Recipes") || page.equals("Calc")) {
+            boolean done = switch (page) {
+                case "Gallery" -> gallery.press(key);
+                case "Recipes" -> recipes.press(key);
+                default -> calc.press(key);
+            };
+            if (done) open("Home");
+            return;
+        }
         if (page.equals("Arcade")) {
             if (arcade.press(key)) open("Home");
             return;
@@ -184,7 +201,9 @@ public final class Phone {
         String[] items = rows(s);
         index = Math.min(index, items.length - 1);
         if (key != 5) {
-            if (page.equals("Home")) index = key <= 2 ? Math.floorMod(index + (key == 1 ? -2 : 2), 6) : index ^ 1;
+            if (page.equals("Home")) index = key <= 2
+                ? Math.floorMod(index + (key == 1 ? -3 : 3), items.length)
+                : index/3*3 + Math.floorMod(index%3 + (key == 3 ? -1 : 1),3);
             else if (key == 3 && !busy(s)) { exitCamera(mc); open("Home"); }
             else index = Math.floorMod(index + (key == 1 || key == 3 ? -1 : 1), items.length);
             return;
@@ -192,7 +211,11 @@ public final class Phone {
         String choice = items[index];
         switch (page) {
             case "Home" -> {
-                if (index==5 || index==1) { link.notice=""; open(choice); }
+                if (index>=6) {
+                    if (index==6) gallery.open(mc.gameDirectory.toPath().resolve("screenshots"));
+                    if (index==7) recipes.open(RecipeIndex.read(mc));
+                    open(choice);
+                } else if (index==5 || index==1) { link.notice=""; open(choice); }
                 else if (index==4) {
                     link.notice = "";
                     contacts.open(choice);

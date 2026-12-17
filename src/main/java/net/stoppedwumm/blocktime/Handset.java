@@ -7,15 +7,18 @@ import org.joml.Matrix3x2fStack;
 final class Handset {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     static final int WHITE = 0xfffafaff, ORANGE = 0xffff843a, INK = 0xff111421;
-    private static final int[] COLORS = {0xff20bd61,0xff347eff,0xff67657d,0xfff35078,0xff7357ef,0xffda7927};
-    record Label(String text, float x, float y, int color) {}
+    private static final int[] COLORS = {0xff20bd61,0xff347eff,0xff67657d,0xfff35078,0xff7357ef,0xffda7927,0xff38a4ae,0xfffefeff,0xff363841};
+    record Label(String text, float x, float y, int color, float scale) {}
     final java.util.List<Label> labels = new java.util.ArrayList<>();
     final int[] pixels = new int[122*244];
     private final Matrix3x2fStack matrix = new Matrix3x2fStack(4);
     private Matrix3x2fStack pose() { return matrix; }
 
     void label(String text, int x, int y, int color) {
-        labels.add(new Label(text, matrix.m00()*x+matrix.m20(), matrix.m11()*y+matrix.m21(),color));
+        labels.add(new Label(text, matrix.m00()*x+matrix.m20(), matrix.m11()*y+matrix.m21(),color,1));
+    }
+    void small(String text, int x, int y, int color) {
+        labels.add(new Label(text,x,y,color,.72f));
     }
     private static int mix(int a, int b, int weight) {
         int rb = ((a & 0xff00ff)*(256-weight) + (b & 0xff00ff)*weight) >>> 8;
@@ -97,12 +100,12 @@ final class Handset {
     void draw(String page, String[] items, int selected, String[] state, Link link, String confirm) {
         frame(page.equals("Home") ? "Blocktime" : Phone.camera ? Phone.selfie ? "Front lens" : "Rear lens" : page,link);
         if (page.equals("Home")) {
-            for (int i=0;i<6;i++) {
-                int x = 35+52*(i%2), y = 64+49*(i/2);
+            for (int i=0;i<9;i++) {
+                int x = 26+35*(i%3), y = 64+49*(i/3);
                 var m = pose();
                 m.pushMatrix();
                 m.translate(x,y);
-                m.scale(.81f,.81f);
+                m.scale(.70f,.70f);
                 m.translate(-x,-y);
                 box(x-18,y-15,37,36,10,0x99000000);
                 if (selected == i) box(x-21,y-21,42,42,13,WHITE);
@@ -130,15 +133,30 @@ final class Handset {
                         box(x+8,y-22,17,17,8,0xffec2642);
                         label(book.inbox().size()>9 ? "9+" : ""+book.inbox().size(),x+16,y-17,WHITE);
                     }
-                } else {
+                } else if (i==5) {
                     box(x-13,y-8,26,17,6,WHITE);
                     box(x-10,y-1,9,3,1,INK);
                     box(x-7,y-4,3,9,1,INK);
                     box(x+3,y,4,4,2,0xffeb4367);
                     box(x+7,y-4,4,4,2,0xff2762ad);
+                } else if (i==6) {
+                    box(x-12,y-10,24,20,4,WHITE);
+                    box(x-10,y-8,20,16,2,0xff338cdb);
+                    box(x+2,y-7,6,6,3,0xffffda62);
+                    for (int j=0;j<9;j++) box(x-4-j,y-1+j,2*j+1,1,0,0xff65d18a);
+                } else if (i==7) {
+                    for (int j=0;j<10;j++) box(x+1+j,y+1+j,4,4,2,0xff4285f4);
+                    box(x-12,y-12,20,20,10,0xff4285f4);
+                    box(x-9,y-9,14,14,7,WHITE);
+                    box(x-10,y-11,7,4,2,0xffea4335);
+                    box(x-12,y-4,4,6,2,0xfffbbc04);
+                    box(x-8,y+3,8,4,2,0xff34a853);
+                } else {
+                    box(x-10,y-12,20,6,2,WHITE);
+                    for (int j=0;j<9;j++) box(x-10+j%3*7,y-3+j/3*6,5,4,1,j%3==2 ? ORANGE : WHITE);
                 }
                 m.popMatrix();
-                label(items[i],x,y+19,WHITE);
+                small(items[i],x,y+18,WHITE);
             }
             label(!link.notice.isEmpty() ? link.notice : state[0].equals("idle") ? "Connected" : "Offline",61,199,WHITE);
         } else {

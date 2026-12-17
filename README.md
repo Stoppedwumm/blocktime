@@ -18,8 +18,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.3.1.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.3.1.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.4.0.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.4.0.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -54,6 +54,25 @@ when hidden. Camera and Selfie open a full-window viewfinder. Aim with the mouse
 and confirm Take photo. Flip lens switches views. Photos go into the instance's
 screenshots folder before the HUD is drawn. Nothing is uploaded. The camera
 works even without BLOVOIP.
+
+## Phone apps
+
+The bottom row of the 3×3 home screen works without a relay connection.
+Use arrows to move and the configured confirm key (Left Alt or Option) to select.
+
+- **Gallery** reads local PNGs from the screenshots folder, newest first, six at
+  a time. Use Up/Down to browse and confirm to switch between thumbnails and a
+  fitted photo. Press Left in the grid to go home. Reopen to refresh.
+- **Recipes** searches unlocked recipe outputs in the current world's recipe
+  book. Use the on-phone keyboard, underscore for space, DEL to erase, and Go
+  to browse matches. An empty query lists everything. Confirm a result to see
+  its station, output count and numbered ingredient layout. Up/Down selects
+  an occupied slot and Right cycles alternatives. Left goes back. Choose Out
+  to exit. Search runs locally. Reopen after unlocking more recipes. Custom
+  displays and grids larger than 3×3 are skipped.
+- **Calc** evaluates decimal arithmetic from left to right. Select +/- to
+  change sign, % to divide by 100, DEL to erase a digit, or AC to reset.
+  Press Left at the left edge of the keypad to return home.
 
 ## NeoForge settings
 
