@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "blocktime",
+  "version": "1.0.0",
+  "name": "Blocktime",
+  "environment": "client",
+  "entrypoints": {"client": ["net.stoppedwumm.blocktime.Phone"]},
+  "mixins": ["blocktime.mixins.json"],
+  "depends": {"fabricloader": ">=0.18.4", "minecraft": "1.21.11", "java": ">=21", "fabric-api": "*"}
+}

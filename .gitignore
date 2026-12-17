@@ -7,3 +7,4 @@ users.json
 blocktime.properties
 .env
 .idea/
+.venv/

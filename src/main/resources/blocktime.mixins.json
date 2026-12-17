@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "net.stoppedwumm.blocktime.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["Lens", "Shutter"],
+  "injectors": {"defaultRequire": 1}
+}
