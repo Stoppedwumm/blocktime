@@ -1,0 +1,155 @@
+package net.stoppedwumm.blocktime;
+
+import java.util.*;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import static org.lwjgl.glfw.GLFW.*;
+
+@Mod(value = "blocktime", dist = Dist.CLIENT)
+public final class Phone {
+    public static boolean camera, selfie, capture;
+    private CameraType previous;
+    private final KeyMapping[] keys = new KeyMapping[6];
+    private long retry;
+    private boolean visible;
+    private String page = "Home", last = "offline";
+    private int index;
+    private Link link;
+
+    public Phone(IEventBus modBus) {
+        modBus.addListener(this::registerKeys);
+        NeoForge.EVENT_BUS.addListener(this::onTick);
+        NeoForge.EVENT_BUS.addListener(this::render);
+    }
+
+    private void registerKeys(RegisterKeyMappingsEvent event) {
+        var category = new KeyMapping.Category(Identifier.fromNamespaceAndPath("blocktime", "phone"));
+        event.registerCategory(category);
+        String[] names = {"toggle", "up", "down", "left", "right", "confirm"};
+        int[] codes = {GLFW_KEY_B, GLFW_KEY_UP, GLFW_KEY_DOWN, GLFW_KEY_LEFT, GLFW_KEY_RIGHT, GLFW_KEY_LEFT_ALT};
+        for (int i = 0; i < keys.length; i++) {
+            keys[i] = new KeyMapping("key.blocktime." + names[i], codes[i], category);
+            event.register(keys[i]);
+        }
+    }
+
+    private void onTick(ClientTickEvent.Post event) {
+        if (keys[0] != null) tick(Minecraft.getInstance());
+    }
+
+    private void render(RenderGuiEvent.Post event) {
+        var mc = Minecraft.getInstance();
+        if (link == null || mc.player == null || mc.screen != null) return;
+        String[] s = link.state;
+        var ctx = event.getGuiGraphics();
+        if (visible) new Display(ctx).draw(page, rows(s), index, s, link, keys[5].getTranslatedKeyMessage().getString());
+        else if (busy(s)) new Display(ctx).alert(s, link.muted, keys[0].getTranslatedKeyMessage().getString());
+    }
+
+    private boolean busy(String[] s) { return !Set.of("offline","idle").contains(s[0]); }
+
+    private void tick(Minecraft mc) {
+        boolean playing = mc.level != null && mc.player != null;
+        if (!playing) {
+            hide(mc);
+            if (link != null) link.close();
+            link = null;
+        } else if (link == null || (link.closed && System.currentTimeMillis() > retry)) {
+            link = new Link();
+            retry = System.currentTimeMillis() + 10000;
+            link.connect(FMLPaths.CONFIGDIR.get().resolve("blocktime.properties"),
+                         mc.getUser().getName());
+        }
+        if (playing) {
+            String[] s = link.state;
+            if (!last.equals(s[0])) {
+                if (busy(s) || page.equals("Call")) {
+                    exitCamera(mc);
+                    open(busy(s) ? "Call" : "Home");
+                }
+                last = s[0];
+            }
+            if (camera && mc.options.getCameraType() != CameraType.FIRST_PERSON) exitCamera(mc);
+        }
+        for (int i = 0; i < keys.length; i++) while (keys[i].consumeClick()) {
+            if (!playing || mc.screen != null) continue;
+            if (i == 0) {
+                if (visible) hide(mc);
+                else { visible = true; open(busy(link.state) ? "Call" : "Home"); }
+            } else if (visible) navigate(mc, i);
+        }
+    }
+
+    private void hide(Minecraft mc) { visible = false; exitCamera(mc); }
+    private void exitCamera(Minecraft mc) {
+        if (camera) {
+            camera = capture = false;
+            mc.options.setCameraType(previous);
+            open("Home");
+        }
+    }
+    private void open(String p) { page = p; index = 0; }
+
+    private String[] rows(String[] s) {
+        return switch (page) {
+            case "Calls" -> s[2].isEmpty() ? new String[]{"No contacts"} : s[2].split(",");
+            case "Groups" -> s[3].isEmpty() ? new String[]{"Offline"} : s[3].split(",");
+            case "Camera" -> new String[]{"Take photo", "Flip lens", "Home"};
+            case "Call" -> switch (s[0]) {
+                case "incoming" -> new String[]{"Answer", "Decline"};
+                case "outgoing" -> new String[]{"Cancel"};
+                default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
+            };
+            default -> new String[]{"Calls","Groups","Camera","Selfie"};
+        };
+    }
+
+    private void navigate(Minecraft mc, int key) {
+        String[] s = link.state;
+        if (busy(s) != page.equals("Call") || !last.equals(s[0])) return;
+        String[] items = rows(s);
+        index = Math.min(index, items.length - 1);
+        if (key != 5) {
+            if (page.equals("Home")) index ^= key <= 2 ? 2 : 1;
+            else if (key == 3 && !busy(s)) { exitCamera(mc); open("Home"); }
+            else index = Math.floorMod(index + (key == 1 || key == 3 ? -1 : 1), items.length);
+            return;
+        }
+        String choice = items[index];
+        switch (page) {
+            case "Home" -> {
+                if (index >= 2) {
+                    previous = mc.options.getCameraType();
+                    mc.options.setCameraType(CameraType.FIRST_PERSON);
+                    selfie = index == 3;
+                    camera = true;
+                    open("Camera");
+                } else open(choice);
+            }
+            case "Camera" -> {
+                if (index == 0) capture = true;
+                else if (index == 1) selfie = !selfie;
+                else exitCamera(mc);
+            }
+            case "Calls" -> { if (!s[2].isEmpty()) link.command("call " + choice); }
+            case "Groups" -> { if (!s[3].isEmpty()) link.command("join " + choice.split(":")[0]); }
+            case "Call" -> {
+                switch (choice) {
+                    case "Answer" -> link.command("accept " + s[1]);
+                    case "Mute", "Unmute" -> link.muted = !link.muted;
+                    default -> link.command("leave");
+                }
+            }
+        }
+    }
+}

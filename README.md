@@ -7,10 +7,27 @@ doesn't replace the item, occupy a slot or change right-click behavior.
 
 ## Install
 
-Use Java 21, Fabric Loader 0.18.4 or newer and Fabric API 0.141.3 for 1.21.11.
-Put Fabric API and the built blocktime-1.0.1.jar in your instance's mods folder.
-To build from source run `gradle build` with Gradle 9.2.1 and JDK 21. The
-remapped JAR is in build/libs. GitHub Actions also builds the mod on push.
+Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods folder.
+
+| Loader | JAR | Additional dependency |
+| --- | --- | --- |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.0.1.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.0.1.jar` | Fabric API 0.141.3 for 1.21.11 |
+
+Both clients use the same `config/blocktime.properties` settings and can
+call each other on the same public or private BLOVOIP node. No relay update is needed.
+
+### Build from source
+
+From the repository root with Gradle 9.2.1 and JDK 21, run
+`gradle -p neoforge build` for NeoForge or `gradle build` for Fabric.
+The outputs are in `neoforge/build/libs` and `build/libs` respectively.
+Run `gradle -p neoforge runClient` to launch a NeoForge development client.
+The NeoForge project uses the shared Link.java, language assets and mixin
+configuration from the root source tree. Check out the entire repository.
+GitHub Actions builds the two mod JARs separately.
+
+### Controls
 
 | Default | Action |
 | --- | --- |

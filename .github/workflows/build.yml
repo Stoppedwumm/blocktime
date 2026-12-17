@@ -24,3 +24,20 @@ jobs:
           python-version: '3.12'
       - run: pip install -r blovoip/requirements.txt
       - run: python -m unittest discover -s blovoip -v
+  neoforge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - run: gradle -p neoforge build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blocktime-NeoForge-21.11.48
+          path: neoforge/build/libs/blocktime-neoforge-*.jar
+          if-no-files-found: error

@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[10,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="blocktime"
+version="1.0.1"
+displayName="Blocktime"
+description="Client-side offhand phone, photos and cross-server BLOVOIP voice calls."
+
+[[mixins]]
+config="blocktime.mixins.json"
+
+[[dependencies.blocktime]]
+modId="neoforge"
+type="required"
+versionRange="[21.11.48,21.12)"
+ordering="NONE"
+side="CLIENT"
+
+[[dependencies.blocktime]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.11]"
+ordering="NONE"
+side="CLIENT"
