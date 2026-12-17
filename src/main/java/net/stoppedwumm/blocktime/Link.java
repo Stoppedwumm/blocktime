@@ -23,7 +23,7 @@ final class Link implements WebSocket.Listener {
     private Path config;
     boolean sameServer;
     String currentAddress="";
-    static final String DEFAULT_URL = "ws://127.0.0.1:8080/ws";
+    static final String DEFAULT_URL = "wss://blovoip.stoppedwumm.net/ws";
 
     static Properties load(Path file) throws IOException {
         var props = new Properties();
@@ -77,7 +77,7 @@ final class Link implements WebSocket.Listener {
     private String consent = "";
 
     static URI endpoint(String value) {
-        URI uri = URI.create(value.trim());
+        URI uri = URI.create(value.trim().replaceFirst("(?i)^https://", "wss://"));
         if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null)
             throw new IllegalArgumentException("Invalid relay URL");
         if (!"wss".equals(uri.getScheme()) && !("ws".equals(uri.getScheme())
@@ -97,12 +97,14 @@ final class Link implements WebSocket.Listener {
         currentAddress=address == null ? "" : address;
         try {
             if (Files.notExists(file)) Files.writeString(file,
-                "url=ws://127.0.0.1:8080/ws\ntoken=\n", StandardOpenOption.CREATE_NEW);
+                "url=" + DEFAULT_URL + "\ntoken=\n", StandardOpenOption.CREATE_NEW);
             Properties props = load(file);
             mic = gain(props,"mic");
             playbackGain = gain(props,"playback");
             String token = props.getProperty("token", "").trim();
-            URI uri = endpoint(props.getProperty("url",DEFAULT_URL));
+            String url = props.getProperty("url", "").trim();
+            if (url.isEmpty() && !token.isEmpty()) throw new IllegalArgumentException("Token requires a relay URL");
+            URI uri = endpoint(url.isEmpty() ? DEFAULT_URL : url);
             String server = serverKey(address);
             sameServer = !server.isEmpty();
             Path directory = Files.createDirectories(file.resolveSibling("blocktime-keys"));

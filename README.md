@@ -18,8 +18,14 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.3.0.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.3.0.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.3.1.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.3.1.jar` | Fabric API 0.141.3 for 1.21.11 |
+
+Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
+token when you join a world. Existing relay URLs are preserved. To switch an
+older installation, set the URL in NeoForge settings or edit
+`config/blocktime.properties` and leave `token=` blank. Pasting
+`https://blovoip.stoppedwumm.net/` also works.
 
 Both clients use the same `config/blocktime.properties` settings and can
 call each other on the same public or private BLOVOIP node. Upgrade the relay and both clients to 1.3.0 for custom rooms, invitations and per-player volume.

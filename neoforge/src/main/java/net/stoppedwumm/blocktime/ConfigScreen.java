@@ -22,7 +22,8 @@ final class ConfigScreen extends Screen {
         this.parent=parent;
         try { props=Link.load(file); }
         catch (Exception e) { error="Cannot read blocktime.properties"; return; }
-        address=props.getProperty("url", Link.DEFAULT_URL);
+        address=props.getProperty("url", "").trim();
+        if (address.isEmpty()) address=Link.DEFAULT_URL;
         secret=props.getProperty("token","");
         mic=Link.gain(props,"mic");
         output=Link.gain(props,"playback");
@@ -66,6 +67,7 @@ final class ConfigScreen extends Screen {
             if (!secret.isEmpty() && secret.equals(props.getProperty("token"))
                     && !address.trim().equals(props.getProperty("url"))) {
                 String old=props.getProperty("url","");
+                if (old.isBlank()) { error="Clear the old token before switching nodes."; return; }
                 if (!uri.equals(Link.endpoint(old))) {
                     error="Clear the old token before switching nodes."; return;
                 }
