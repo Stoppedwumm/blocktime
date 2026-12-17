@@ -1,8 +1,9 @@
 # Blocktime
 
 A client-only phone for Minecraft Java 1.21.11 with a separate BLOVOIP voice relay.
-No Minecraft server mod, resource pack or plugin is needed. The phone is an
-orange, rounded iPhone 17 Pro-inspired HUD overlay on your offhand side. It
+No Minecraft server mod, resource pack or plugin is needed. The phone is a
+rounded, orange HUD overlay with a projected metal frame, raised buttons and a
+slight tilt that follows the camera. It appears on your offhand side. It
 doesn't replace the item, occupy a slot or change right-click behavior.
 
 ## Install
@@ -11,11 +12,11 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.0.1.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.0.1.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.1.0.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.1.0.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Both clients use the same `config/blocktime.properties` settings and can
-call each other on the same public or private BLOVOIP node. No relay update is needed.
+call each other on the same public or private BLOVOIP node. Existing relays still handle calls. Friends require the 1.1.0 relay and client.
 
 ### Build from source
 
@@ -23,7 +24,7 @@ From the repository root with Gradle 9.2.1 and JDK 21, run
 `gradle -p neoforge build` for NeoForge or `gradle build` for Fabric.
 The outputs are in `neoforge/build/libs` and `build/libs` respectively.
 Run `gradle -p neoforge runClient` to launch a NeoForge development client.
-The NeoForge project uses the shared Link.java, language assets and mixin
+The NeoForge project uses the shared networking, contact menu, phone renderer, language assets and mixin
 configuration from the root source tree. Check out the entire repository.
 GitHub Actions builds the two mod JARs separately.
 
@@ -41,6 +42,44 @@ when hidden. Camera and Selfie open a full-window viewfinder. Aim with the mouse
 and confirm Take photo. Flip lens switches views. Photos go into the instance's
 screenshots folder before the HUD is drawn. Nothing is uploaded. The camera
 works even without BLOVOIP.
+
+## Friends
+
+Press B, select Friends and press left Alt or Option. Your eight-digit code
+appears below the menu. Both people must use the same BLOVOIP node.
+
+- **This server** matches available relay names against Minecraft's local tab
+  list. Select a player, then Send request. The client sends only the selected
+  name. Public names are unverified, so confirm the code with your friend when
+  identity matters. Minecraft server membership is a local filter.
+- **Add by code** works across servers and with offline contacts. Up and down
+  change a digit, left and right move the cursor, and confirm sends the request.
+  Left at the first digit returns to Friends.
+- **Requests** shows pending invitations. Select a person to accept or decline.
+  **Sent** lets you cancel an outgoing request.
+- **My friends** lists available (+), busy (*) and offline (-) contacts. Select a
+  friend to call or remove them. Removal requires confirmation.
+
+Public profiles use a private random key in `config/blocktime-keys/` per account
+name and relay URL. Keep these files private and back them up when moving
+instances. Losing the key creates a new public profile. On private nodes
+profiles follow the authenticated name. Friend codes are for sharing, never
+the key file or token.
+
+### Upgrade an existing Linux relay
+
+From the repository root, update the service while retaining its current
+public or private setting.
+
+```sh
+git pull --ff-only
+sudo sh blovoip/systemd/install.sh
+```
+
+The service persists profiles, requests and friendships in
+`/var/lib/blovoip/friends.sqlite3`. Manual runs use `friends.sqlite3` in the
+current directory. Set `FRIENDS_DB` to change the database path. Back up
+the database with the service stopped.
 
 ## BLOVOIP
 
@@ -81,7 +120,7 @@ installed file for future roster changes and restart the service.
 Set `PUBLIC_MODE=true` to accept everyone without a token or users.json.
 For a manual launch with dependencies installed, run
 `PUBLIC_MODE=true python server.py` from blovoip/. With Docker use
-`docker run -d --restart unless-stopped --name blovoip -p 127.0.0.1:8080:8080 -e PUBLIC_MODE=true blovoip`
+`docker run -d --restart unless-stopped --name blovoip -p 127.0.0.1:8080:8080 -v blovoip-data:/data -e PUBLIC_MODE=true blovoip`
 after building the image.
 
 Public names are unverified. Anyone with the URL can see available players,
@@ -124,8 +163,9 @@ For Docker, from blovoip/ with users.json already created, run
 
 ```sh
 docker build -t blovoip .
+mkdir -p data
 docker run -d --restart unless-stopped --name blovoip --user "$(id -u):$(id -g)" \
-  -p 127.0.0.1:8080:8080 -v "$PWD/users.json:/app/users.json:ro" blovoip
+  -p 127.0.0.1:8080:8080 -v "$PWD/data:/data" -v "$PWD/users.json:/app/users.json:ro" blovoip
 ```
 
 For Cloudflare Tunnel, point a public hostname such as voice.example.com
@@ -144,6 +184,8 @@ url=wss://voice.example.com/ws
 token=PASTE_YOUR_OWN_TOKEN_HERE
 ```
 
+Blocktime 1.1.0 appends /ws to a bare hostname such as wss://voice.example.com.
+Explicit paths stay unchanged. Older clients need /ws in the URL.
 For local testing use ws://127.0.0.1:8080/ws. Remote connections require WSS.
 
 ## Calls

@@ -71,7 +71,7 @@ class PublicCalls(unittest.IsolatedAsyncioTestCase):
     async def test_open_node(self):
         from unittest.mock import patch
         from server import configured_app
-        with patch.dict("os.environ", PUBLIC_MODE="true", USERS_FILE="/missing/users.json"):
+        with patch.dict("os.environ", PUBLIC_MODE="true", FRIENDS_DB=":memory:", USERS_FILE="/missing/users.json"):
             app = configured_app()
         async with TestClient(TestServer(app)) as client:
             alice = await client.ws_connect("/ws", headers={"X-Player": "Alice"})
@@ -100,3 +100,68 @@ class PublicCalls(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", PUBLIC_MODE="typo"):
             with self.assertRaises(ValueError):
                 configured_app()
+
+
+class FriendTests(unittest.IsolatedAsyncioTestCase):
+    async def login(self, client, name, key, path="/ws"):
+        ws = await client.ws_connect(path, headers={"X-Player": name, "X-Blocktime-Key": key*64})
+        return ws, await self.read(ws, "social")
+
+    async def read(self, ws, prefix):
+        async with asyncio.timeout(2):
+            while True:
+                data = (await ws.receive_str()).split("|")
+                if data[0] == prefix:
+                    return data
+
+    async def test_persistence(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            db = tmp + "/test.sqlite3"
+            async with TestClient(TestServer(application(public=True, database=db))) as c:
+                a, alice = await self.login(c, "Alice", "a", "/")
+                b, bob = await self.login(c, "Bob", "b")
+                await a.send_str("request " + bob[1])
+                self.assertIn(bob[1], (await self.read(a, "social"))[4])
+                self.assertIn(alice[1], (await self.read(b, "social"))[3])
+                await self.read(a, "notice")
+                await a.send_str("approve " + bob[1])
+                self.assertEqual((await self.read(a, "notice"))[1], "No request")
+                await b.send_str("approve " + alice[1])
+                self.assertIn(bob[1], (await self.read(a, "social"))[2])
+                self.assertIn(alice[1], (await self.read(b, "social"))[2])
+            async with TestClient(TestServer(application(public=True, database=db))) as c:
+                a, restored = await self.login(c, "Alice", "a")
+                self.assertEqual(restored[1], alice[1])
+                self.assertIn("Bob:offline", restored[2])
+                fake, other = await self.login(c, "Bob", "c")
+                self.assertNotEqual(other[1], bob[1])
+                self.assertEqual(other[2], "")
+                await a.send_str("dial " + bob[1] + " Bob")
+                self.assertEqual((await self.read(a, "error"))[1], "Unavailable")
+                await fake.close()
+                b, restored_b = await self.login(c, "Bob", "b")
+                self.assertEqual(restored_b[1], bob[1])
+                await a.send_str("dial " + bob[1] + " Bob")
+                self.assertEqual((await self.read(b, "incoming"))[1], "Alice")
+                await a.send_str("leave")
+                await self.read(b, "idle")
+                await b.send_str("remove " + alice[1])
+                self.assertEqual((await self.read(b, "notice"))[1], "Removed")
+                await a.send_str("request " + bob[1])
+                self.assertEqual((await self.read(a, "notice"))[1], "Request sent")
+
+    async def test_nearby_decline_and_cancel(self):
+        async with TestClient(TestServer(application(public=True))) as c:
+            a, alice = await self.login(c, "Alice", "a")
+            b, bob = await self.login(c, "Bob", "b")
+            for sender, code in ((b, alice[1]), (a, bob[1])):
+                await a.send_str("nearby Bob")
+                self.assertEqual((await self.read(a, "notice"))[1], "Request sent")
+                self.assertIn(alice[1], (await self.read(b, "social"))[3])
+                await sender.send_str("remove " + code)
+                self.assertEqual((await self.read(sender, "notice"))[1], "Removed")
+                if sender == a:
+                    self.assertEqual((await self.read(b, "social"))[3], "")
+            await a.send_str("request " + alice[1])
+            self.assertEqual((await self.read(a, "notice"))[1], "Invalid code")

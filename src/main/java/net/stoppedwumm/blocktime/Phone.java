@@ -20,6 +20,11 @@ public final class Phone implements ClientModInitializer {
     private String page = "Home", last = "offline";
     private int index;
     private Link link;
+    private final Contacts contacts = new Contacts(() -> {
+        var connection = MinecraftClient.getInstance().getNetworkHandler();
+        return connection == null ? List.of() : connection.getListedPlayerListEntries().stream()
+            .map(entry -> entry.getProfile().name()).toList();
+    });
 
     public void onInitializeClient() {
         var category = KeyBinding.Category.create(Identifier.of("blocktime", "phone"));
@@ -31,8 +36,12 @@ public final class Phone implements ClientModInitializer {
         HudElementRegistry.addLast(Identifier.of("blocktime", "display"), (ctx, delta) -> {
             if (link == null || MinecraftClient.getInstance().player == null || MinecraftClient.getInstance().currentScreen != null) return;
             String[] s = link.state;
-            if (visible) new Display(ctx).draw(page, rows(s), index, s, link, keys[5].getBoundKeyLocalizedText().getString());
-            else if (busy(s)) new Display(ctx).alert(s, link.muted, keys[0].getBoundKeyLocalizedText().getString());
+            if (visible) {
+                Display display = new Display(ctx);
+                String confirm = keys[5].getBoundKeyLocalizedText().getString();
+                if (page.equals("Contacts")) contacts.draw(display,link,confirm);
+                else display.draw(page, rows(s), index, s, link, confirm);
+            } else if (busy(s)) new Display(ctx).alert(s, link.muted, keys[0].getBoundKeyLocalizedText().getString());
         });
     }
 
@@ -90,17 +99,21 @@ public final class Phone implements ClientModInitializer {
                 case "outgoing" -> new String[]{"Cancel"};
                 default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
             };
-            default -> new String[]{"Calls","Groups","Camera","Selfie"};
+            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Requests"};
         };
     }
 
     private void navigate(MinecraftClient mc, int key) {
         String[] s = link.state;
         if (busy(s) != page.equals("Call") || !last.equals(s[0])) return;
+        if (page.equals("Contacts")) {
+            if (contacts.press(key,link)) open("Home");
+            return;
+        }
         String[] items = rows(s);
         index = Math.min(index, items.length - 1);
         if (key != 5) {
-            if (page.equals("Home")) index ^= key <= 2 ? 2 : 1;
+            if (page.equals("Home")) index = key <= 2 ? Math.floorMod(index + (key == 1 ? -2 : 2), 6) : index ^ 1;
             else if (key == 3 && !busy(s)) { exitCamera(mc); open("Home"); }
             else index = Math.floorMod(index + (key == 1 || key == 3 ? -1 : 1), items.length);
             return;
@@ -108,7 +121,11 @@ public final class Phone implements ClientModInitializer {
         String choice = items[index];
         switch (page) {
             case "Home" -> {
-                if (index >= 2) {
+                if (index >= 4) {
+                    link.notice = "";
+                    contacts.open(choice);
+                    open("Contacts");
+                } else if (index >= 2) {
                     previous = mc.options.getPerspective();
                     mc.options.setPerspective(Perspective.FIRST_PERSON);
                     selfie = index == 3;

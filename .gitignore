@@ -8,3 +8,6 @@ blocktime.properties
 .env
 .idea/
 .venv/
+
+*.sqlite3*
+blocktime-keys/

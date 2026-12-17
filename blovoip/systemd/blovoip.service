@@ -7,6 +7,9 @@ Type=simple
 User=blovoip
 Group=blovoip
 WorkingDirectory=/opt/blovoip
+StateDirectory=blovoip
+StateDirectoryMode=0700
+Environment=FRIENDS_DB=/var/lib/blovoip/friends.sqlite3
 EnvironmentFile=/etc/blovoip/blovoip.env
 Environment=USERS_FILE=/etc/blovoip/users.json
 ExecStart=/opt/blovoip/venv/bin/python -Bu /opt/blovoip/server.py

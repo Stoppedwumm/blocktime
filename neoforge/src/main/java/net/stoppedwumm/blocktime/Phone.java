@@ -25,6 +25,11 @@ public final class Phone {
     private String page = "Home", last = "offline";
     private int index;
     private Link link;
+    private final Contacts contacts = new Contacts(() -> {
+        var connection = Minecraft.getInstance().getConnection();
+        return connection == null ? List.of() : connection.getListedOnlinePlayers().stream()
+            .map(entry -> entry.getProfile().name()).toList();
+    });
 
     public Phone(IEventBus modBus) {
         modBus.addListener(this::registerKeys);
@@ -52,8 +57,12 @@ public final class Phone {
         if (link == null || mc.player == null || mc.screen != null) return;
         String[] s = link.state;
         var ctx = event.getGuiGraphics();
-        if (visible) new Display(ctx).draw(page, rows(s), index, s, link, keys[5].getTranslatedKeyMessage().getString());
-        else if (busy(s)) new Display(ctx).alert(s, link.muted, keys[0].getTranslatedKeyMessage().getString());
+        if (visible) {
+            Display display = new Display(ctx);
+            String confirm = keys[5].getTranslatedKeyMessage().getString();
+            if (page.equals("Contacts")) contacts.draw(display,link,confirm);
+            else display.draw(page, rows(s), index, s, link, confirm);
+        } else if (busy(s)) new Display(ctx).alert(s, link.muted, keys[0].getTranslatedKeyMessage().getString());
     }
 
     private boolean busy(String[] s) { return !Set.of("offline","idle").contains(s[0]); }
@@ -110,17 +119,21 @@ public final class Phone {
                 case "outgoing" -> new String[]{"Cancel"};
                 default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
             };
-            default -> new String[]{"Calls","Groups","Camera","Selfie"};
+            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Requests"};
         };
     }
 
     private void navigate(Minecraft mc, int key) {
         String[] s = link.state;
         if (busy(s) != page.equals("Call") || !last.equals(s[0])) return;
+        if (page.equals("Contacts")) {
+            if (contacts.press(key,link)) open("Home");
+            return;
+        }
         String[] items = rows(s);
         index = Math.min(index, items.length - 1);
         if (key != 5) {
-            if (page.equals("Home")) index ^= key <= 2 ? 2 : 1;
+            if (page.equals("Home")) index = key <= 2 ? Math.floorMod(index + (key == 1 ? -2 : 2), 6) : index ^ 1;
             else if (key == 3 && !busy(s)) { exitCamera(mc); open("Home"); }
             else index = Math.floorMod(index + (key == 1 || key == 3 ? -1 : 1), items.length);
             return;
@@ -128,7 +141,11 @@ public final class Phone {
         String choice = items[index];
         switch (page) {
             case "Home" -> {
-                if (index >= 2) {
+                if (index >= 4) {
+                    link.notice = "";
+                    contacts.open(choice);
+                    open("Contacts");
+                } else if (index >= 2) {
                     previous = mc.options.getCameraType();
                     mc.options.setCameraType(CameraType.FIRST_PERSON);
                     selfie = index == 3;
