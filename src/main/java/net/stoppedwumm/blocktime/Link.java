@@ -18,6 +18,59 @@ final class Link implements WebSocket.Listener {
     private volatile WebSocket socket;
     volatile String[] state = {"offline", "", "", ""};
     volatile Contacts.Book book;
+    volatile String[] mix = {"mix","","",""};
+    volatile int mic = 100, playbackGain = 100;
+    private Path config;
+    boolean sameServer;
+    String currentAddress="";
+    static final String DEFAULT_URL = "ws://127.0.0.1:8080/ws";
+
+    static Properties load(Path file) throws IOException {
+        var props = new Properties();
+        if (Files.exists(file)) try (Reader r = Files.newBufferedReader(file)) { props.load(r); }
+        return props;
+    }
+
+    static void save(Path file, Properties props) throws IOException {
+        Path tmp = Files.createTempFile(file.toAbsolutePath().getParent(),"blocktime-", ".tmp");
+        try {
+            try (Writer w = Files.newBufferedWriter(tmp)) { props.store(w,"Blocktime"); }
+            Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(tmp); }
+    }
+
+    static int gain(Properties props, String key) {
+        try { return Math.clamp(Integer.parseInt(props.getProperty(key,"100")),0,200); }
+        catch (NumberFormatException e) { return 100; }
+    }
+
+    void volume(boolean input, int value) {
+        try {
+            var props = load(config);
+            props.setProperty(input ? "mic" : "playback",Integer.toString(value));
+            save(config,props);
+            if (input) mic=value; else playbackGain=value;
+        } catch (IOException e) { notice="Save failed"; }
+    }
+
+    static void amplify(byte[] pcm, int percent) {
+        if (percent == 100) return;
+        for (int i=0;i<pcm.length;i+=2) {
+            int sample = (pcm[i]&255) | (pcm[i+1]<<8);
+            int adjusted = Math.clamp(sample*percent/100, -32768,32767);
+            pcm[i]=(byte)adjusted;
+            pcm[i+1]=(byte)(adjusted>>8);
+        }
+    }
+
+    static String serverKey(String address) {
+        if (address == null || address.isBlank()) return "";
+        String host = address.trim().toLowerCase(Locale.ROOT).replaceFirst(":25565$", "");
+        try {
+            return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(host.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) { throw new AssertionError(e); }
+    }
     volatile String notice = "";
     volatile boolean muted, closed;
     private volatile int generation;
@@ -27,6 +80,9 @@ final class Link implements WebSocket.Listener {
         URI uri = URI.create(value.trim());
         if (uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null)
             throw new IllegalArgumentException("Invalid relay URL");
+        if (!"wss".equals(uri.getScheme()) && !("ws".equals(uri.getScheme())
+                && List.of("localhost","127.0.0.1","[::1]").contains(uri.getHost())))
+            throw new IllegalArgumentException("Remote nodes require WSS");
         if (uri.getRawPath().isEmpty() || uri.getRawPath().equals("/")) {
             String query = uri.getRawQuery();
             return uri.resolve("/ws" + (query == null ? "" : "?" + query));
@@ -34,17 +90,21 @@ final class Link implements WebSocket.Listener {
         return uri;
     }
 
-    void connect(Path file, String name) {
+    void connect(Path file, String name) { connect(file,name,""); }
+
+    void connect(Path file, String name, String address) {
+        config = file;
+        currentAddress=address == null ? "" : address;
         try {
             if (Files.notExists(file)) Files.writeString(file,
                 "url=ws://127.0.0.1:8080/ws\ntoken=\n", StandardOpenOption.CREATE_NEW);
-            Properties props = new Properties();
-            try (Reader r = Files.newBufferedReader(file)) { props.load(r); }
+            Properties props = load(file);
+            mic = gain(props,"mic");
+            playbackGain = gain(props,"playback");
             String token = props.getProperty("token", "").trim();
-            URI uri = endpoint(props.getProperty("url"));
-            if (!"wss".equals(uri.getScheme()) && !("ws".equals(uri.getScheme())
-                    && List.of("localhost","127.0.0.1","[::1]").contains(uri.getHost())))
-                throw new IllegalArgumentException();
+            URI uri = endpoint(props.getProperty("url",DEFAULT_URL));
+            String server = serverKey(address);
+            sameServer = !server.isEmpty();
             Path directory = Files.createDirectories(file.resolveSibling("blocktime-keys"));
             String profile = UUID.nameUUIDFromBytes((uri + "/" + name).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
             Path key = directory.resolve(profile);
@@ -54,7 +114,8 @@ final class Link implements WebSocket.Listener {
                 Files.writeString(key, HexFormat.of().formatHex(secret), StandardOpenOption.CREATE_NEW);
             }
             var builder = HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8))
-                .header("X-Player", name).header("X-Blocktime-Key", Files.readString(key).trim());
+                .header("X-Blocktime-Rooms","1").header("X-Player", name).header("X-Blocktime-Key", Files.readString(key).trim());
+            if (sameServer) builder.header("X-Blocktime-Server",server);
             if (!token.isEmpty()) builder.header("Authorization", "Bearer " + token);
             builder.buildAsync(uri, this).exceptionally(e -> {
                 close();
@@ -88,7 +149,10 @@ final class Link implements WebSocket.Listener {
         else if (cmd.startsWith("dial ")) consent = "direct|" + cmd.substring(cmd.lastIndexOf(' ') + 1);
         else if (cmd.startsWith("call ") || cmd.startsWith("accept "))
             consent = "direct|" + cmd.substring(cmd.indexOf(' ') + 1);
-        else if (cmd.startsWith("join ")) consent = "room|" + cmd.substring(5);
+        else if (cmd.startsWith("join ") || cmd.startsWith("create ")) {
+            String[] parts=cmd.split(" ",3);
+            consent = "room|" + parts[parts.length-1];
+        }
         send(cmd, null);
     }
 
@@ -110,7 +174,8 @@ final class Link implements WebSocket.Listener {
             text.setLength(0);
             if (next.length == 5 && next[0].equals("social")) book = Contacts.Book.parse(next);
             else if (next.length == 2 && next[0].equals("notice")) notice = next[1];
-            else if ("error".equals(next[0])) { notice = "Unavailable"; consent = ""; }
+            else if (next.length == 4 && "mix".equals(next[0])) mix=next;
+            else if ("error".equals(next[0])) { notice = next.length>1 ? next[1] : "Unavailable"; consent = ""; }
             else if (next.length == 4) {
                 boolean changed = !next[0].equals(state[0]) || !next[1].equals(state[1]);
                 if (changed && (next[0].equals("direct") || next[0].equals("room"))) {
@@ -151,12 +216,12 @@ final class Link implements WebSocket.Listener {
                 if (in.available() >= 640) {
                     byte[] frame = new byte[640];
                     if (in.read(frame, 0, 640) == 640) synchronized (this) {
-                        if (session == generation && !muted) send(null, frame);
+                        if (session == generation && !muted) { amplify(frame,mic); send(null, frame); }
                     }
                 }
                 if (out.available() >= 640) {
                     byte[] frame = playback.poll();
-                    if (frame != null) out.write(frame, 0, 640);
+                    if (frame != null) { amplify(frame,playbackGain); out.write(frame, 0, 640); }
                 }
                 Thread.sleep(2);
             }
@@ -170,7 +235,7 @@ final class Link implements WebSocket.Listener {
         }
     }
 
-    private void stop() { generation++; consent = ""; playback.clear(); }
+    private void stop() { mix = new String[]{"mix","","",""}; generation++; consent = ""; playback.clear(); }
     synchronized void close() {
         closed = true;
         book = null;

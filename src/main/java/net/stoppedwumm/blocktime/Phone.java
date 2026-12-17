@@ -19,6 +19,8 @@ public final class Phone implements ClientModInitializer {
     private String page = "Home", last = "offline";
     private int index;
     private Link link;
+    private final Rooms rooms=new Rooms();
+    private final Arcade arcade=new Arcade();
     private final Contacts contacts = new Contacts(() -> {
         var connection = MinecraftClient.getInstance().getNetworkHandler();
         return connection == null ? List.of() : connection.getListedPlayerListEntries().stream()
@@ -43,17 +45,28 @@ public final class Phone implements ClientModInitializer {
     static void paint(Handset display) {
         var p = instance;
         String confirm = p.keys[5].getBoundKeyLocalizedText().getString();
-        if (p.page.equals("Contacts")) p.contacts.draw(display,p.link,confirm);
+        if (p.page.equals("Arcade")) p.arcade.draw(display,p.link,confirm);
+        else if (p.page.equals("Groups") || p.live()) p.rooms.draw(display,p.link,confirm);
+        else if (p.page.equals("Contacts")) p.contacts.draw(display,p.link,confirm);
         else {
             var state = p.link.state;
             display.draw(p.page,p.rows(state),p.index,state,p.link,confirm);
         }
     }
 
+    private boolean live() {
+        return page.equals("Call") && (last.equals("room") || last.equals("direct"));
+    }
+
     private boolean busy(String[] s) { return !Set.of("offline","idle").contains(s[0]); }
 
     private void tick(MinecraftClient mc) {
         boolean playing = mc.world != null && mc.player != null;
+        String address = mc.getCurrentServerEntry()==null?"":mc.getCurrentServerEntry().address;
+        if (link!=null && !Objects.equals(address,link.currentAddress)) {
+            link.close();
+            link=null;
+        }
         if (!playing) {
             hide(mc);
             if (link != null) link.close();
@@ -62,9 +75,10 @@ public final class Phone implements ClientModInitializer {
             link = new Link();
             retry = System.currentTimeMillis() + 10000;
             link.connect(FabricLoader.getInstance().getConfigDir().resolve("blocktime.properties"),
-                         mc.getSession().getUsername());
+                         mc.getSession().getUsername(),address);
         }
         if (playing) {
+            if (visible && page.equals("Arcade") && mc.currentScreen == null) arcade.tick();
             String[] s = link.state;
             if (!visible && busy(s) && mc.player.age % 20 == 0) {
                 String status = switch (s[0]) {
@@ -101,25 +115,38 @@ public final class Phone implements ClientModInitializer {
             open("Home");
         }
     }
-    private void open(String p) { page = p; index = 0; }
+    private void open(String p) {
+        page=p;
+        index=0;
+        if (p.equals("Groups")) rooms.open("Rooms");
+        if (p.equals("Call")) rooms.open("Live");
+        if (p.equals("Arcade")) arcade.menu();
+    }
 
     private String[] rows(String[] s) {
         return switch (page) {
             case "Calls" -> s[2].isEmpty() ? new String[]{"No contacts"} : s[2].split(",");
-            case "Groups" -> s[3].isEmpty() ? new String[]{"Offline"} : s[3].split(",");
             case "Camera" -> new String[]{"Take photo", "Flip lens", "Home"};
             case "Call" -> switch (s[0]) {
                 case "incoming" -> new String[]{"Answer", "Decline"};
                 case "outgoing" -> new String[]{"Cancel"};
                 default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
             };
-            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Requests"};
+            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade"};
         };
     }
 
     private void navigate(MinecraftClient mc, int key) {
         String[] s = link.state;
         if (busy(s) != page.equals("Call") || !last.equals(s[0])) return;
+        if (page.equals("Arcade")) {
+            if (arcade.press(key)) open("Home");
+            return;
+        }
+        if (page.equals("Groups") || live()) {
+            if (rooms.press(key,link)) open("Home");
+            return;
+        }
         if (page.equals("Contacts")) {
             if (contacts.press(key,link)) open("Home");
             return;
@@ -135,7 +162,8 @@ public final class Phone implements ClientModInitializer {
         String choice = items[index];
         switch (page) {
             case "Home" -> {
-                if (index >= 4) {
+                if (index==5 || index==1) { link.notice=""; open(choice); }
+                else if (index==4) {
                     link.notice = "";
                     contacts.open(choice);
                     open("Contacts");
@@ -153,7 +181,6 @@ public final class Phone implements ClientModInitializer {
                 else exitCamera(mc);
             }
             case "Calls" -> { if (!s[2].isEmpty()) link.command("call " + choice); }
-            case "Groups" -> { if (!s[3].isEmpty()) link.command("join " + choice.split(":")[0]); }
             case "Call" -> {
                 switch (choice) {
                     case "Answer" -> link.command("accept " + s[1]);

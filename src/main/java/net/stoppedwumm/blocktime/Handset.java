@@ -14,7 +14,7 @@ final class Handset {
     private final Matrix3x2fStack matrix = new Matrix3x2fStack(4);
     private Matrix3x2fStack pose() { return matrix; }
 
-    private void label(String text, int x, int y, int color) {
+    void label(String text, int x, int y, int color) {
         labels.add(new Label(text, matrix.m00()*x+matrix.m20(), matrix.m11()*y+matrix.m21(),color));
     }
     private static int mix(int a, int b, int weight) {
@@ -46,7 +46,7 @@ final class Handset {
         }
     }
 
-    private void frame(String title, Link link) {
+    void frame(String title, Link link) {
         labels.clear();
         java.util.Arrays.fill(pixels,0);
         pose().pushMatrix();
@@ -62,7 +62,7 @@ final class Handset {
         label(title,61,34,WHITE);
     }
 
-    private void finish(String caption) {
+    void finish(String caption) {
         label(caption,61,215,WHITE);
         box(42,231,38,3,1,WHITE);
         pose().popMatrix();
@@ -84,7 +84,7 @@ final class Handset {
         finish(code ? confirm : confirm+"  Select");
     }
 
-    private void list(String[] items, int selected, int top) {
+    void list(String[] items, int selected, int top) {
         int pick = Math.min(selected,items.length-1);
         int start = Math.max(0,pick-4);
         for (int i=start; i<Math.min(items.length,start+5); i++) {
@@ -125,17 +125,17 @@ final class Handset {
                 } else if (i==4) {
                     box(x-6,y-11,12,12,6,WHITE);
                     box(x-11,y+3,22,9,4,WHITE);
-                } else {
-                    box(x-12,y-8,24,17,3,WHITE);
-                    for (int j=0;j<10;j++) {
-                        fill(x-10+j,y-6+j,x-8+j,y-4+j,COLORS[i]);
-                        fill(x+8-j,y-6+j,x+10-j,y-4+j,COLORS[i]);
-                    }
                     var book = link.book;
                     if (book != null && !book.inbox().isEmpty()) {
                         box(x+8,y-22,17,17,8,0xffec2642);
                         label(book.inbox().size()>9 ? "9+" : ""+book.inbox().size(),x+16,y-17,WHITE);
                     }
+                } else {
+                    box(x-13,y-8,26,17,6,WHITE);
+                    box(x-10,y-1,9,3,1,INK);
+                    box(x-7,y-4,3,9,1,INK);
+                    box(x+3,y,4,4,2,0xffeb4367);
+                    box(x+7,y-4,4,4,2,0xff2762ad);
                 }
                 m.popMatrix();
                 label(items[i],x,y+19,WHITE);

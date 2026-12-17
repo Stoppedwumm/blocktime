@@ -48,10 +48,16 @@ class Calls(unittest.IsolatedAsyncioTestCase):
         await self.state(self.a, "idle||")
 
     async def test_groups(self):
-        await self.d.send_str("join Adventure")
+        await self.d.close()
+        await self.a.close()
+        for name in ("A", "D"):
+            ws = await self.client.ws_connect("/ws", headers={"X-Player":name,
+                "Authorization":"Bearer "+USERS[name], "X-Blocktime-Key":name.lower()*64})
+            setattr(self, name.lower(), ws)
+        await self.d.send_str("create public Adventure")
         await self.state(self.d, "room|Adventure|")
         for ws in (self.a, self.b, self.c):
-            await ws.send_str("join Lounge")
+            await ws.send_str("create public Lounge" if ws is self.a else "join Lounge")
             await self.state(ws, "room|Lounge|")
         await self.a.send_bytes(FRAME)
         for ws in (self.b, self.c):

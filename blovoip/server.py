@@ -13,12 +13,15 @@ from pathlib import Path
 import numpy as np
 from aiohttp import web, WSMsgType
 
-ROOMS = ("Lounge", "Builders", "Adventure", "Afterhours")
+ROOM_MODES = {"public", "friends", "server", "private"}
 SAMPLES = 320  # 20 ms at 16 kHz
 
 
 class Peer:
     def __init__(self, name, ws):
+        self.gains = {}
+        self.server = ""
+        self.room_protocol = False
         self.name = name
         self.code = self.snapshot = ""
         self.ws = ws
@@ -52,6 +55,13 @@ class Directory:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
         self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS rooms (
+                realm INTEGER, name TEXT, owner TEXT, mode TEXT, server TEXT, id TEXT, guests TEXT,
+                PRIMARY KEY(realm, name)
+            );
+            CREATE TABLE IF NOT EXISTS gains (
+                listener TEXT, speaker TEXT, percent INTEGER, PRIMARY KEY(listener, speaker)
+            );
             CREATE TABLE IF NOT EXISTS profiles (
                 id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL
             );
@@ -77,6 +87,7 @@ class Directory:
                     if self.db.execute("INSERT OR IGNORE INTO profiles VALUES(?,?,?)",
                                        (identity, p.code, p.name)).rowcount:
                         break
+        p.gains = dict(self.db.execute("SELECT speaker,percent FROM gains WHERE listener=?", (p.code,)))
         self.sessions[p.code] = p
         return True
 
@@ -133,27 +144,112 @@ class Directory:
         return result
 
 
+class Room:
+    def __init__(self, owner, mode, server, uid=None, guests="[]"):
+        self.owner = owner
+        self.mode = mode
+        self.server = server
+        self.id = uid or secrets.token_hex(6)
+        self.guests = set(json.loads(guests))
+
+    def allows(self, peer, directory):
+        if self.mode == "server":
+            return bool(peer.server and peer.server == self.server)
+        if self.owner == peer.code or self.mode == "public":
+            return True
+        if not peer.code:
+            return False
+        if self.mode == "private":
+            return peer.code in self.guests
+        pair = (self.owner, peer.code)
+        return directory.db.execute(
+            "SELECT 1 FROM edges WHERE accepted=1 AND "
+            "((sender=? AND recipient=?) OR (recipient=? AND sender=?))", pair + pair
+        ).fetchone() is not None
+
+
 class Relay:
     def __init__(self, users, public, database):
         self.directory = Directory(database)
         self.public = public
         self.users = users
         self.online = {}
+        self.rooms = {name: Room(*fields) for name, *fields in self.directory.db.execute(
+            "SELECT name,owner,mode,server,id,guests FROM rooms WHERE realm=?", (public,))}
+
+    def save(self, name):
+        room = self.rooms.get(name)
+        with self.directory.db as db:
+            if not room or room.mode == "friends":
+                db.execute("DELETE FROM rooms WHERE realm=? AND name=?", (self.public, name))
+            else:
+                db.execute("INSERT OR REPLACE INTO rooms VALUES(?,?,?,?,?,?,?)",
+                           (self.public, name, room.owner, room.mode, room.server, room.id,
+                            json.dumps(sorted(room.guests))))
+
+    def profile_name(self, code):
+        return self.directory.db.execute("SELECT name FROM profiles WHERE code=?", (code,)).fetchone()[0]
+
+    def mix_settings(self, p, peers):
+        members, invites, candidates = [], [], []
+        if p.state == "room":
+            room = self.rooms[p.target]
+            members = [q for q in peers if q != p and q.state == "room" and q.target == p.target]
+            if room.owner == p.code and room.mode == "private":
+                invites = [f"{code}:{self.profile_name(code)}" for code in sorted(room.guests)]
+                candidates = [q.name for q in peers if q != p and q.code and q.code not in room.guests]
+        elif p.state == "direct":
+            members = [self.online[p.target]]
+        volumes = [f"{q.name}:{p.gains.get(q.code or q.name, 100)}" for q in members]
+        p.send("|".join(("mix", ",".join(volumes), ",".join(invites), ",".join(candidates))))
 
     def broadcast(self):
         peers = list(self.online.values())
+        counts = dict.fromkeys(self.rooms, 0)
+        owners = {r.owner for r in self.rooms.values()}
+        owner_names = {code:self.profile_name(code) for code in owners}
+        for p in peers:
+            if p.state == "room":
+                room = self.rooms[p.target]
+                if not room.allows(p, self.directory):
+                    p.reset()
+                    p.send("notice|Access changed")
+                else:
+                    counts[p.target] += 1
         for p in peers:
             names = sorted(q.name for q in peers if q != p and q.state == "idle")
-            rooms = [f"{r}:{sum(q.state == 'room' and q.target == r for q in peers)}"
-                     for r in ROOMS]
+            rooms = []
+            for name, room in self.rooms.items():
+                if room.allows(p, self.directory):
+                    entry = f"{name}:{counts[name]}"
+                    if p.room_protocol:
+                        entry += f":{room.mode}:{owner_names[room.owner]}:{room.id}:{int(room.owner == p.code)}"
+                    rooms.append(entry)
             p.send("|".join((p.state, p.target, ",".join(names), ",".join(rooms))))
-
             self.directory.snapshot(p)
+            if p.room_protocol and p.state in ("room", "direct"):
+                self.mix_settings(p, peers)
+
+    @staticmethod
+    def valid_mode(p, mode):
+        return (mode in ROOM_MODES and (mode != "server" or bool(p.server))
+                and (mode != "friends" or bool(p.code)))
 
     def leave(self, p):
+        if (p.state == "room" and self.rooms[p.target].owner == p.code
+                and self.rooms[p.target].mode == "friends"):
+            self.delete_room(p.target)
         if p.state in ("incoming", "outgoing", "direct"):
             self.online[p.target].reset()
         p.reset()
+
+    def delete_room(self, name):
+        del self.rooms[name]
+        self.save(name)
+        for member in self.online.values():
+            if member.state == "room" and member.target == name:
+                member.reset()
+                member.send("notice|Room closed")
 
     def command(self, p, msg):
         op, _, arg = msg.partition(" ")
@@ -164,7 +260,25 @@ class Relay:
                     p.send("notice|Unavailable")
                     return
                 op, arg = "request", target.code
-            p.send("notice|" + self.directory.update(p, op, arg))
+            result = self.directory.update(p, op, arg)
+            p.send("notice|" + result)
+            if result in ("Friend added", "Removed") and self.rooms:
+                self.broadcast()
+            return
+        if op == "gain":
+            name, _, raw = arg.partition(" ")
+            q = self.online.get(name)
+            if not q or q == p or not re.fullmatch("[0-9]{1,3}", raw) or int(raw) > 200 or not (
+                (p.state == "direct" and p.target == name) or
+                (p.state == q.state == "room" and p.target == q.target)
+            ):
+                p.send("error|Unavailable")
+                return
+            p.gains[q.code or q.name] = int(raw)
+            if p.code and q.code:
+                with self.directory.db as db:
+                    db.execute("INSERT OR REPLACE INTO gains VALUES(?,?,?)", (p.code,q.code,int(raw)))
+            self.mix_settings(p, list(self.online.values()))
             return
         if op == "dial":
             code, _, name = arg.partition(" ")
@@ -182,8 +296,67 @@ class Relay:
             p.state, p.target = "outgoing", arg
             other.state, other.target = "incoming", p.name
             p.deadline = asyncio.get_running_loop().time() + 30
-        elif op == "join" and p.state == "idle" and arg in ROOMS:
-            p.state, p.target = "room", arg
+        elif op == "create" and p.state == "idle":
+            mode, _, name = arg.partition(" ")
+            if not p.code or not self.valid_mode(p, mode):
+                p.send("error|Mode unavailable")
+                return
+            if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9 _-]{0,13}", name)
+                    or name != name.strip()):
+                p.send("error|Invalid name")
+                return
+            if any(name.lower() == old.lower() for old in self.rooms):
+                p.send("error|Name in use")
+                return
+            if sum(r.owner == p.code for r in self.rooms.values()) >= 32:
+                p.send("error|Room limit")
+                return
+            self.rooms[name] = Room(p.code, mode, p.server if mode == "server" else "")
+            self.save(name)
+            p.state, p.target = "room", name
+        elif op in ("mode", "invite", "invitecode", "revoke", "delete") and p.state == "room":
+            room = self.rooms[p.target]
+            if room.owner != p.code:
+                p.send("error|Owner only")
+                return
+            if op == "delete":
+                self.delete_room(p.target)
+                self.broadcast()
+                return
+            if op == "mode":
+                if not self.valid_mode(p, arg):
+                    p.send("error|Mode unavailable")
+                    return
+                room.mode = arg
+                room.server = p.server if arg == "server" else ""
+                if arg != "private":
+                    room.guests.clear()
+            elif room.mode != "private":
+                p.send("error|Private only")
+                return
+            elif op == "revoke":
+                room.guests.discard(arg)
+            else:
+                code = (other.code if other else "") if op == "invite" else arg
+                exists = self.directory.db.execute(
+                    "SELECT 1 FROM profiles WHERE code=? AND id LIKE ?",
+                    (code, "public:%" if self.public else "private:%")).fetchone()
+                if not exists or code == p.code or len(room.guests) >= 200:
+                    p.send("error|Unavailable")
+                    return
+                room.guests.add(code)
+                guest = self.directory.sessions.get(code)
+                if guest:
+                    guest.send("notice|Room invite")
+                p.send("notice|Invited")
+            self.save(p.target)
+        elif op == "join" and p.state == "idle":
+            nonce, _, name = arg.partition(" ") if p.room_protocol else ("", "", arg)
+            room = self.rooms.get(name)
+            if not room or not room.allows(p, self.directory) or (p.room_protocol and nonce != room.id):
+                p.send("error|Unavailable")
+                return
+            p.state, p.target = "room", name
         else:
             p.send("error|Unavailable")
             return
@@ -217,6 +390,11 @@ class Relay:
                 for p in members:
                     if len(streams) > int(p in streams):
                         mixed = total - streams.get(p, 0)
+                        if p.gains:
+                            for q, frame in streams.items():
+                                gain = p.gains.get(q.code or q.name, 100)
+                                if q is not p and gain != 100:
+                                    mixed = mixed + (frame * (gain - 100)) // 100
                         p.send(mixed.clip(-32768, 32767).astype("<i2").tobytes())
             tick = max(tick + .02, loop.time())
             await asyncio.sleep(tick - loop.time())
@@ -241,6 +419,10 @@ class Relay:
             await ws.close()
             return ws
         p = Peer(name, ws)
+        p.room_protocol = req.headers.get("X-Blocktime-Rooms") == "1"
+        server = req.headers.get("X-Blocktime-Server", "")
+        if re.fullmatch("[0-9a-f]{64}", server):
+            p.server = server
         key = req.headers.get("X-Blocktime-Key", "")
         if re.fullmatch("[0-9a-f]{64}", key):
             identity = "public:" + hashlib.sha256(key.encode()).hexdigest() if self.public else "private:" + name

@@ -18,11 +18,11 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.2.0.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.2.0.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.3.0.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.3.0.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Both clients use the same `config/blocktime.properties` settings and can
-call each other on the same public or private BLOVOIP node. Existing relays still handle calls. Friends require a 1.1.0 or newer relay and client.
+call each other on the same public or private BLOVOIP node. Upgrade the relay and both clients to 1.3.0 for custom rooms, invitations and per-player volume.
 
 ### Build from source
 
@@ -49,14 +49,75 @@ and confirm Take photo. Flip lens switches views. Photos go into the instance's
 screenshots folder before the HUD is drawn. Nothing is uploaded. The camera
 works even without BLOVOIP.
 
+## NeoForge settings
+
+Open **Mods → Blocktime → Config** to edit the relay URL, masked token,
+microphone gain and playback volume. Leave the token blank for public nodes.
+Changing the URL or token reconnects the client and ends any active call.
+For a different relay, clear the previous token first.
+
+During a call on either loader, open **Volume** on the phone. Choose Mic,
+Playback or a participant. Adjust with Up and Down and confirm to save.
+Left cancels. Values run from 0% to 200% in steps of 10%. At 100% the signal
+is unchanged. Boosting loud audio may cause clipping. Mic and playback
+levels are stored locally. The relay remembers your personal levels for
+other Blocktime profiles and applies them before mixing. These levels affect
+only what you hear.
+
+## Arcade
+
+The phone includes three offline games. Choose **Arcade** and select a game.
+
+- **Orchard** uses the arrows to steer. Eat the fruit and avoid the walls and tail.
+- **Night Drive** uses Left and Right to dodge traffic as it speeds up.
+- **Pairs** uses the arrows to select tiles and confirm to reveal them.
+  Match all eight pairs in as few turns as possible.
+
+Confirm pauses the first two games. In Pairs, move past the bottom row and
+choose Pause. The pause menu returns to Arcade. Best scores last for the
+current game client session. Friend requests are under Friends → Requests.
+
+## Voice rooms
+
+The room directory starts empty. Open **Groups → Create room**. Use the
+arrows and confirm to type up to 14 characters on the phone. The last row
+includes space, delete, OK and cancel. Choose OK and select an access mode
+to create and join the room. Selecting an existing room shows its owner
+and access mode before you join.
+
+| Mode | Who can see and join | When the owner leaves |
+| --- | --- | --- |
+| Public | Anyone connected to this relay | Stays open |
+| Only this server | Players reporting the same Minecraft server address | Stays open |
+| Friends | The owner and their accepted friends | Closes for everyone |
+| Private | The owner and individually invited profiles | Stays open |
+
+Public, server-only and private rooms remain available even when empty
+and after relay restarts. An owner can rejoin and choose **Manage room**
+to change access or explicitly delete the room. Changing access immediately
+removes participants who no longer qualify. Leaving private mode clears
+the guest list. Switching to Friends makes the room temporary.
+
+In **Manage room** for a private room, use **Invite online** for an individual
+connected user or **Invite friend** for a friend, including offline friends.
+An invitation gives access without automatically joining a voice chat.
+Invitees open Groups to join. **Revoke invite** removes access immediately.
+Public node names are unverified. For sensitive conversations, use friend
+profiles whose codes you have confirmed or use an authenticated node.
+
+Only this server is available in multiplayer when a server address is known.
+Clients send a SHA-256 hash of the lowercased address with the default
+port removed. Different aliases can separate players on the same server.
+A modified client can spoof the hash and a relay can guess common addresses.
+Use Private for restricted conversations.
+
 ## Friends
 
 Press B, select Friends and press left Alt or Option. Your eight-digit code
 appears below the menu. Both people must use the same BLOVOIP node.
 
 - **This server** matches available relay names against Minecraft's local tab
-  list. Select a player, then Send request. The client sends only the selected
-  name. Public names are unverified, so confirm the code with your friend when
+  list. Select a player, then Send request. Only the selected name is sent from the tab list. Public names are unverified, so confirm the code with your friend when
   identity matters. Minecraft server membership is a local filter.
 - **Add by code** works across servers and with offline contacts. Up and down
   change a digit, left and right move the cursor, and confirm sends the request.
@@ -82,7 +143,7 @@ git pull --ff-only
 sudo sh blovoip/systemd/install.sh
 ```
 
-The service persists profiles, requests and friendships in
+The service persists profiles, requests, friendships, rooms, guest lists and personal mix levels in
 `/var/lib/blovoip/friends.sqlite3`. Manual runs use `friends.sqlite3` in the
 current directory. Set `FRIENDS_DB` to change the database path. Back up
 the database with the service stopped.
@@ -130,7 +191,7 @@ For a manual launch with dependencies installed, run
 after building the image.
 
 Public names are unverified. Anyone with the URL can see available players,
-ring them and join group rooms. Missing, invalid and duplicate names receive
+ring them and join public rooms. Missing, invalid and duplicate names receive
 temporary Guest_ aliases. Answering a direct call still requires confirmation.
 Use Blocktime 1.0.1 or later and leave the token empty in config/blocktime.properties.
 Clear any old private token before changing to a public URL.
@@ -188,9 +249,11 @@ world. Rejoin to reconnect immediately after a config change.
 ```properties
 url=wss://voice.example.com/ws
 token=PASTE_YOUR_OWN_TOKEN_HERE
+mic=100
+playback=100
 ```
 
-Blocktime 1.1.0 appends /ws to a bare hostname such as wss://voice.example.com.
+Blocktime 1.1.0 and later append /ws to a bare hostname such as wss://voice.example.com.
 Explicit paths stay unchanged. Older clients need /ws in the URL.
 For local testing use ws://127.0.0.1:8080/ws. Remote connections require WSS.
 
@@ -198,8 +261,8 @@ For local testing use ws://127.0.0.1:8080/ws. Remote connections require WSS.
 
 Calls lists available players across all Minecraft servers using this relay.
 Select a name to ring them for up to 30 seconds. They open the phone and
-choose Answer or Decline. Groups lists four shared rooms and occupancy.
-Any connected player can join a room. Choose Mute or Hang up during a call.
+choose Answer or Decline. Groups lists the rooms you can access and their
+occupancy. Choose Mute, Volume or Hang up during a call.
 Hiding the phone keeps the call active with a status indicator. Leaving the
 world or losing the connection ends it. There is no automatic call resumption.
 
