@@ -11,7 +11,6 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import static org.lwjgl.glfw.GLFW.*;
 
@@ -32,9 +31,9 @@ public final class Phone {
     });
 
     public Phone(IEventBus modBus) {
+        instance = this;
         modBus.addListener(this::registerKeys);
         NeoForge.EVENT_BUS.addListener(this::onTick);
-        NeoForge.EVENT_BUS.addListener(this::render);
     }
 
     private void registerKeys(RegisterKeyMappingsEvent event) {
@@ -52,17 +51,19 @@ public final class Phone {
         if (keys[0] != null) tick(Minecraft.getInstance());
     }
 
-    private void render(RenderGuiEvent.Post event) {
-        var mc = Minecraft.getInstance();
-        if (link == null || mc.player == null || mc.screen != null) return;
-        String[] s = link.state;
-        var ctx = event.getGuiGraphics();
-        if (visible) {
-            Display display = new Display(ctx);
-            String confirm = keys[5].getTranslatedKeyMessage().getString();
-            if (page.equals("Contacts")) contacts.draw(display,link,confirm);
-            else display.draw(page, rows(s), index, s, link, confirm);
-        } else if (busy(s)) new Display(ctx).alert(s, link.muted, keys[0].getTranslatedKeyMessage().getString());
+    private static Phone instance;
+    public static boolean held() {
+        return instance != null && instance.visible && instance.link != null;
+    }
+
+    static void paint(Handset display) {
+        var p = instance;
+        String confirm = p.keys[5].getTranslatedKeyMessage().getString();
+        if (p.page.equals("Contacts")) p.contacts.draw(display,p.link,confirm);
+        else {
+            var state = p.link.state;
+            display.draw(p.page,p.rows(state),p.index,state,p.link,confirm);
+        }
     }
 
     private boolean busy(String[] s) { return !Set.of("offline","idle").contains(s[0]); }
@@ -81,6 +82,15 @@ public final class Phone {
         }
         if (playing) {
             String[] s = link.state;
+            if (!visible && busy(s) && mc.player.tickCount % 20 == 0) {
+                String status = switch (s[0]) {
+                    case "incoming" -> "Incoming call";
+                    case "outgoing" -> "Ringing";
+                    default -> link.muted ? "Muted" : "Mic live";
+                };
+                mc.gui.setOverlayMessage(net.minecraft.network.chat.Component.literal(
+                    keys[0].getTranslatedKeyMessage().getString()+"  "+s[1]+" / "+status),false);
+            }
             if (!last.equals(s[0])) {
                 if (busy(s) || page.equals("Call")) {
                     exitCamera(mc);

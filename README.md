@@ -1,10 +1,16 @@
 # Blocktime
 
 A client-only phone for Minecraft Java 1.21.11 with a separate BLOVOIP voice relay.
-No Minecraft server mod, resource pack or plugin is needed. The phone is a
-rounded, orange HUD overlay with a projected metal frame, raised buttons and a
-slight tilt that follows the camera. It appears on your offhand side. It
-doesn't replace the item, occupy a slot or change right-click behavior.
+No Minecraft server mod, resource pack or plugin is needed.
+
+Press B to hold the phone. The client renders a three-dimensional handset in
+the first-person hand pass and attaches it to your player's offhand in third
+person. The illuminated screen, buttons, frame and rear cameras move with
+the model. The real offhand item stays equipped and usable. B restores its
+usual appearance. Other players cannot see your phone.
+
+The camera hides the phone and hands for the exposure. With the phone put
+away, incoming calls and microphone status appear in the action bar.
 
 ## Install
 
@@ -12,11 +18,11 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.1.0.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.1.0.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.2.0.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.2.0.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Both clients use the same `config/blocktime.properties` settings and can
-call each other on the same public or private BLOVOIP node. Existing relays still handle calls. Friends require the 1.1.0 relay and client.
+call each other on the same public or private BLOVOIP node. Existing relays still handle calls. Friends require a 1.1.0 or newer relay and client.
 
 ### Build from source
 

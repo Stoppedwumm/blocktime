@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'net.stoppedwumm'
-version = '1.1.0'
+version = '1.2.0'
 java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
 
 neoForge {
@@ -18,7 +18,7 @@ neoForge {
 }
 
 tasks.named('compileJava') {
-    source fileTree('../src/main/java') { include 'net/stoppedwumm/blocktime/Link.java', 'net/stoppedwumm/blocktime/Contacts.java', 'net/stoppedwumm/blocktime/Handset.java' }
+    source fileTree('../src/main/java') { include 'net/stoppedwumm/blocktime/Link.java', 'net/stoppedwumm/blocktime/Contacts.java', 'net/stoppedwumm/blocktime/Handset.java', 'net/stoppedwumm/blocktime/PhoneMesh.java' }
 }
 tasks.named('processResources') {
     from('../src/main/resources') {

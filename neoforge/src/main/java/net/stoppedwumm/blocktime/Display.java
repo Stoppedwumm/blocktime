@@ -1,36 +1,53 @@
 package net.stoppedwumm.blocktime;
 
+import java.util.Arrays;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
-final class Display extends Handset {
-    private final Minecraft mc = Minecraft.getInstance();
-    private final GuiGraphics g;
-    Display(GuiGraphics g) { this.g = g; }
+/** Submits the case, illuminated glass and text in one hand-local coordinate frame. */
+public final class Display {
+    private static final Identifier SCREEN = Identifier.fromNamespaceAndPath("blocktime", "live_screen");
+    private static final int LIT = 0xf000f0;
+    private static final Handset panel = new Handset();
+    private static final int[] previous = new int[122*244];
+    private static DynamicTexture texture;
 
-    void label(String s, int x, int y, int color) {
-        String t = mc.font.plainSubstrByWidth(s, 100);
-        g.drawString(mc.font,t,x-mc.font.width(t)/2,y,color,false);
+    public static void submit(PoseStack pose, SubmitNodeCollector queue, int light) {
+        Phone.paint(panel);
+        var mc = Minecraft.getInstance();
+        if (texture == null) {
+            texture = new DynamicTexture("Blocktime display",122,244,true);
+            mc.getTextureManager().register(SCREEN,texture);
+        }
+        if (!Arrays.equals(previous, panel.pixels)) {
+            var image = texture.getPixels();
+            for (int i=0;i<previous.length;i++) image.setPixel(i%122,i/122,panel.pixels[i]);
+            texture.upload();
+            System.arraycopy(panel.pixels,0,previous,0,previous.length);
+        }
+
+        pose.pushPose();
+        pose.translate(-61,-122,0);
+        queue.submitCustomGeometry(pose,RenderTypes.textBackground(),(matrix,out) ->
+            PhoneMesh.render((x,y,z,color) -> out.addVertex(matrix,x,y,z).setColor(color).setLight(light)));
+        queue.submitCustomGeometry(pose,RenderTypes.text(SCREEN),(matrix,out) -> {
+            out.addVertex(matrix,0,244,.65f).setColor(-1).setUv(0,1).setLight(LIT);
+            out.addVertex(matrix,122,244,.65f).setColor(-1).setUv(1,1).setLight(LIT);
+            out.addVertex(matrix,122,0,.65f).setColor(-1).setUv(1,0).setLight(LIT);
+            out.addVertex(matrix,0,0,.65f).setColor(-1).setUv(0,0).setLight(LIT);
+        });
+        pose.translate(0,0,.95f);
+        for (var label : panel.labels) {
+            String text = mc.font.plainSubstrByWidth(label.text(),100);
+            queue.submitText(pose,label.x()-mc.font.width(text)/2f,label.y(),
+                Component.literal(text).getVisualOrderText(),false,Font.DisplayMode.NORMAL,LIT,label.color(),0,0);
+        }
+        pose.popPose();
     }
-
-    void alert(String[] s, boolean muted, String key) {
-        String text = key + "  " + s[1] + " / " + switch (s[0]) {
-            case "incoming" -> "Incoming call";
-            case "outgoing" -> "Ringing";
-            default -> muted ? "Muted" : "Mic live";
-        };
-        int w = mc.font.width(text);
-        box(6,6,w+18,18,8,INK);
-        g.drawString(mc.font,text,15,11,muted ? WHITE : ORANGE,false);
-    }
-
-    void fill(int x, int y, int x2, int y2, int color) { g.fill(x,y,x2,y2,color); }
-    void gradient(int x, int y, int x2, int y2, int a, int b) { g.fillGradient(x,y,x2,y2,a,b); }
-    org.joml.Matrix3x2fStack pose() { return g.pose(); }
-    int height() { return g.guiHeight(); }
-    int width() { return g.guiWidth(); }
-    boolean left() { return mc.player.getMainArm() == HumanoidArm.RIGHT; }
-    float pitch() { return mc.player.getXRot(); }
-    float yaw() { return mc.player.getYRot(); }
 }

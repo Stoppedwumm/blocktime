@@ -2,6 +2,6 @@
   "required": true,
   "package": "net.stoppedwumm.blocktime.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["Lens", "Shutter"],
+  "client": ["Lens", "Shutter", "FirstPerson", "ThirdPerson"],
   "injectors": {"defaultRequire": 1}
 }

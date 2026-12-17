@@ -4,7 +4,6 @@ import java.util.*;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.*;
@@ -27,22 +26,28 @@ public final class Phone implements ClientModInitializer {
     });
 
     public void onInitializeClient() {
+        instance = this;
         var category = KeyBinding.Category.create(Identifier.of("blocktime", "phone"));
         String[] names = {"toggle", "up", "down", "left", "right", "confirm"};
         int[] codes = {GLFW_KEY_B, GLFW_KEY_UP, GLFW_KEY_DOWN, GLFW_KEY_LEFT, GLFW_KEY_RIGHT, GLFW_KEY_LEFT_ALT};
         for (int i = 0; i < keys.length; i++)
             keys[i] = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.blocktime." + names[i], codes[i], category));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-        HudElementRegistry.addLast(Identifier.of("blocktime", "display"), (ctx, delta) -> {
-            if (link == null || MinecraftClient.getInstance().player == null || MinecraftClient.getInstance().currentScreen != null) return;
-            String[] s = link.state;
-            if (visible) {
-                Display display = new Display(ctx);
-                String confirm = keys[5].getBoundKeyLocalizedText().getString();
-                if (page.equals("Contacts")) contacts.draw(display,link,confirm);
-                else display.draw(page, rows(s), index, s, link, confirm);
-            } else if (busy(s)) new Display(ctx).alert(s, link.muted, keys[0].getBoundKeyLocalizedText().getString());
-        });
+    }
+
+    private static Phone instance;
+    public static boolean held() {
+        return instance != null && instance.visible && instance.link != null;
+    }
+
+    static void paint(Handset display) {
+        var p = instance;
+        String confirm = p.keys[5].getBoundKeyLocalizedText().getString();
+        if (p.page.equals("Contacts")) p.contacts.draw(display,p.link,confirm);
+        else {
+            var state = p.link.state;
+            display.draw(p.page,p.rows(state),p.index,state,p.link,confirm);
+        }
     }
 
     private boolean busy(String[] s) { return !Set.of("offline","idle").contains(s[0]); }
@@ -61,6 +66,15 @@ public final class Phone implements ClientModInitializer {
         }
         if (playing) {
             String[] s = link.state;
+            if (!visible && busy(s) && mc.player.age % 20 == 0) {
+                String status = switch (s[0]) {
+                    case "incoming" -> "Incoming call";
+                    case "outgoing" -> "Ringing";
+                    default -> link.muted ? "Muted" : "Mic live";
+                };
+                mc.inGameHud.setOverlayMessage(net.minecraft.text.Text.literal(
+                    keys[0].getBoundKeyLocalizedText().getString()+"  "+s[1]+" / "+status),false);
+            }
             if (!last.equals(s[0])) {
                 if (busy(s) || page.equals("Call")) {
                     exitCamera(mc);

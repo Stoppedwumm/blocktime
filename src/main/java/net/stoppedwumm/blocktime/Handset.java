@@ -4,19 +4,38 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import org.joml.Matrix3x2fStack;
 
-abstract class Handset {
+final class Handset {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     static final int WHITE = 0xfffafaff, ORANGE = 0xffff843a, INK = 0xff111421;
     private static final int[] COLORS = {0xff20bd61,0xff347eff,0xff67657d,0xfff35078,0xff7357ef,0xffda7927};
-    abstract void fill(int x, int y, int x2, int y2, int color);
-    abstract void gradient(int x, int y, int x2, int y2, int top, int base);
-    abstract void label(String text, int x, int y, int color);
-    abstract Matrix3x2fStack pose();
-    abstract int height();
-    abstract int width();
-    abstract boolean left();
-    abstract float pitch();
-    abstract float yaw();
+    record Label(String text, float x, float y, int color) {}
+    final java.util.List<Label> labels = new java.util.ArrayList<>();
+    final int[] pixels = new int[122*244];
+    private final Matrix3x2fStack matrix = new Matrix3x2fStack(4);
+    private Matrix3x2fStack pose() { return matrix; }
+
+    private void label(String text, int x, int y, int color) {
+        labels.add(new Label(text, matrix.m00()*x+matrix.m20(), matrix.m11()*y+matrix.m21(),color));
+    }
+    private static int mix(int a, int b, int weight) {
+        int rb = ((a & 0xff00ff)*(256-weight) + (b & 0xff00ff)*weight) >>> 8;
+        int g = ((a & 0xff00)*(256-weight) + (b & 0xff00)*weight) >>> 8;
+        return 0xff000000 | (rb & 0xff00ff) | (g & 0xff00);
+    }
+    private void fill(int x, int y, int x2, int y2, int color) {
+        int x0=Math.max(0,Math.round(matrix.m00()*x+matrix.m20()));
+        int y0=Math.max(0,Math.round(matrix.m11()*y+matrix.m21()));
+        int endX=Math.min(122,Math.round(matrix.m00()*x2+matrix.m20()));
+        int endY=Math.min(244,Math.round(matrix.m11()*y2+matrix.m21()));
+        int alpha=color>>>24;
+        for(int row=y0;row<endY;row++) for(int col=x0;col<endX;col++) {
+            int idx=row*122+col;
+            pixels[idx]=alpha==255 ? color : mix(pixels[idx],color,alpha);
+        }
+    }
+    private void gradient(int x,int y,int x2,int y2,int a,int b) {
+        for(int i=y;i<y2;i++) fill(x,i,x2,i+1,mix(a,b,256*(i-y)/(y2-y)));
+    }
 
     final void box(int x, int y, int w, int h, int r, int color) {
         fill(x, y+r, x+w, y+h-r, color);
@@ -27,40 +46,10 @@ abstract class Handset {
         }
     }
 
-    // Orthographic projection of parallel rounded cross-sections of the case.
-    // The local X, Y and depth axes all rotate with the same yaw and pitch.
     private void frame(String title, Link link) {
-        var m = pose();
-        m.pushMatrix();
-        float t = (System.nanoTime() % 60000000000L) / 1e9f;
-        int side = left() ? 1 : -1;
-        float ry = side * (.32f + .035f * (float)Math.sin(t*1.57 + Math.toRadians(yaw())));
-        float rx = .20f + .08f * (float)Math.sin(Math.toRadians(pitch()));
-        float sx = (float)Math.sin(rx), cx = (float)Math.cos(rx);
-        float sy = (float)Math.sin(ry), cy = (float)Math.cos(ry);
-        float scale = Math.min(1.35f, Math.min((height()-22)/262f, width()/340f));
-        m.translate(left() ? 11+67*scale : width()-11-67*scale, height()-10-133*scale);
-        m.scale(scale,scale);
-        m.rotate(-side * .045f);
-        // Screen basis after rotating the physical slab around Y then X.
-        m.mul(new org.joml.Matrix3x2f(cy, sx*sy, 0, cx, 0, 0));
-        m.translate(-61,-122);
-        float dx = -sy/cy, dy = sx/(cx*cy);
-        int[] metal = {0xff402015,0xff93401f,0xffce5722,0xffffac65,0xfffd8633,0xffb54818,0xffffc087};
-        for (int i=0;i<metal.length;i++) {
-            float depth = (metal.length-1-i)*2.5f;
-            m.pushMatrix();
-            m.translate(depth*dx,depth*dy);
-            box(0,0,122,244,20,metal[i]);
-            m.popMatrix();
-        }
-        int edge = left() ? -6 : 122;
-        for (int y : new int[]{44,76,103}) {
-            int length = y==44 ? 13 : 21;
-            box(edge-1,y+1,7,length+2,3,0xff602912);
-            box(edge,y,5,length,2,0xfff58037);
-            box(edge+1,y,2,length-2,1,0xffffc58a);
-        }
+        labels.clear();
+        java.util.Arrays.fill(pixels,0);
+        pose().pushMatrix();
         box(2,2,118,240,18,0xff050507);
         box(5,5,112,234,16,0xff17203a);
         gradient(5,27,117,218,0xff17203a,0xff733432);
