@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 from collections import deque
 from pathlib import Path
 
@@ -44,7 +45,8 @@ class Peer:
 
 
 class Relay:
-    def __init__(self, users):
+    def __init__(self, users, public):
+        self.public = public
         self.users = users
         self.online = {}
 
@@ -112,15 +114,21 @@ class Relay:
 
     async def connect(self, req):
         name = req.headers.get("X-Player", "")
-        expected = self.users.get(name)
-        auth = req.headers.get("Authorization", "")
-        if not expected or not hmac.compare_digest(auth.encode(), ("Bearer " + expected).encode()):
-            raise web.HTTPUnauthorized()
-        if name in self.online:
-            raise web.HTTPConflict()
+        if not self.public:
+            expected = self.users.get(name)
+            auth = req.headers.get("Authorization", "")
+            if not expected or not hmac.compare_digest(auth.encode(), ("Bearer " + expected).encode()):
+                raise web.HTTPUnauthorized()
+            if name in self.online:
+                raise web.HTTPConflict()
         ws = web.WebSocketResponse(heartbeat=15, max_msg_size=1024, compress=False)
         await ws.prepare(req)
-        if name in self.online:
+        if self.public:
+            # Allocate after prepare, with no await before registration.
+            taken = {n.lower() for n in self.online}
+            while not re.fullmatch(r"[a-zA-Z0-9_]{1,16}", name) or name.lower() in taken:
+                name = "Guest_" + secrets.token_hex(5)
+        elif name in self.online:
             await ws.close()
             return ws
         p = self.online[name] = Peer(name, ws)
@@ -157,12 +165,12 @@ async def health(req):
     return web.Response(text="BLOVOIP ready")
 
 
-def application(users):
-    if not users or any(not re.fullmatch(r"[a-zA-Z0-9_]{1,16}", name)
+def application(users=None, *, public=False):
+    if not public and (not users or any(not re.fullmatch(r"[a-zA-Z0-9_]{1,16}", name)
                         or not re.fullmatch(r"[a-zA-Z0-9_-]{24,128}", token)
-                        for name, token in users.items()) or len(set(users.values())) != len(users):
+                        for name, token in users.items()) or len(set(users.values())) != len(users)):
         raise ValueError("Provide unique tokens (24-128 URL-safe characters) in users.json")
-    relay = Relay(users)
+    relay = Relay(users, public)
     app = web.Application()
     app.cleanup_ctx.append(relay.audio)
     app.router.add_get("/ws", relay.connect)
@@ -170,6 +178,16 @@ def application(users):
     return app
 
 
+def configured_app():
+    mode = os.getenv("PUBLIC_MODE", "false").strip().lower()
+    if mode in ("true", "1", "yes", "on"):
+        print("Public mode enabled. Player names are unverified.", flush=True)
+        return application(public=True)
+    if mode not in ("false", "0", "no", "off"):
+        raise ValueError("Set PUBLIC_MODE to true or false")
+    return application(json.loads(Path(os.getenv("USERS_FILE", "users.json")).read_text()))
+
+
 if __name__ == "__main__":
-    web.run_app(application(json.loads(Path("users.json").read_text())),
+    web.run_app(configured_app(),
                 host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8080")))

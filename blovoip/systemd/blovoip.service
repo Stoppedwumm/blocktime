@@ -1,0 +1,28 @@
+[Unit]
+Description=BLOVOIP voice relay for Blocktime
+After=network.target
+
+[Service]
+Type=simple
+User=blovoip
+Group=blovoip
+WorkingDirectory=/opt/blovoip
+EnvironmentFile=/etc/blovoip/blovoip.env
+Environment=USERS_FILE=/etc/blovoip/users.json
+ExecStart=/opt/blovoip/venv/bin/python -Bu /opt/blovoip/server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

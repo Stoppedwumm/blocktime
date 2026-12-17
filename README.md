@@ -8,7 +8,7 @@ doesn't replace the item, occupy a slot or change right-click behavior.
 ## Install
 
 Use Java 21, Fabric Loader 0.18.4 or newer and Fabric API 0.141.3 for 1.21.11.
-Put Fabric API and the built blocktime-1.0.0.jar in your instance's mods folder.
+Put Fabric API and the built blocktime-1.0.1.jar in your instance's mods folder.
 To build from source run `gradle build` with Gradle 9.2.1 and JDK 21. The
 remapped JAR is in build/libs. GitHub Actions also builds the mod on push.
 
@@ -26,6 +26,59 @@ screenshots folder before the HUD is drawn. Nothing is uploaded. The camera
 works even without BLOVOIP.
 
 ## BLOVOIP
+
+All players use the same relay URL. The node defaults to private mode.
+
+### Native Linux service
+
+For Debian or Ubuntu with systemd and Python 3.10 or later, run from the
+repository root to install an open node without Docker.
+
+```sh
+sudo apt update
+sudo apt install -y python3 python3-venv
+sudo sh blovoip/systemd/install.sh --public
+curl http://127.0.0.1:8080/health
+```
+
+The installer creates a dedicated blovoip account, installs the relay and a
+virtual environment in /opt/blovoip, and enables and starts blovoip.service.
+Edit HOST, PORT and PUBLIC_MODE in /etc/blovoip/blovoip.env. The default
+127.0.0.1 listener works with cloudflared on the same host. For remote
+clients expose the WebSocket endpoint over WSS as described below.
+
+```sh
+sudo systemctl restart blovoip
+sudo systemctl status blovoip
+sudo journalctl -u blovoip -f
+```
+
+Run the installer again without flags after updating the repository to keep
+existing settings. To switch to private mode, first prepare blovoip/users.json
+as below, then run `sudo sh blovoip/systemd/install.sh --private`. The installer
+copies the roster only if /etc/blovoip/users.json does not exist. Update that
+installed file for future roster changes and restart the service.
+
+### Public mode
+
+Set `PUBLIC_MODE=true` to accept everyone without a token or users.json.
+For a manual launch with dependencies installed, run
+`PUBLIC_MODE=true python server.py` from blovoip/. With Docker use
+`docker run -d --restart unless-stopped --name blovoip -p 127.0.0.1:8080:8080 -e PUBLIC_MODE=true blovoip`
+after building the image.
+
+Public names are unverified. Anyone with the URL can see available players,
+ring them and join group rooms. Missing, invalid and duplicate names receive
+temporary Guest_ aliases. Answering a direct call still requires confirmation.
+Use Blocktime 1.0.1 or later and leave the token empty in config/blocktime.properties.
+Clear any old private token before changing to a public URL.
+
+```properties
+url=wss://voice.example.com/ws
+token=
+```
+
+### Private mode
 
 Each player needs their own token on the same relay. A token authenticates a
 configured username independently of Minecraft's server authentication.
@@ -63,7 +116,9 @@ at `http://127.0.0.1:8080` from cloudflared on the same host. Allow WebSocket
 upgrades on /ws. No UDP port is needed. Don't put an interactive browser
 login in front of this endpoint.
 
-Join a world once to create config/blocktime.properties. Set the following
+### Client setup
+
+Join a world once to create config/blocktime.properties. For private nodes set the following
 values in each player's file. The client retries every ten seconds while in a
 world. Rejoin to reconnect immediately after a config change.
 
@@ -79,7 +134,7 @@ For local testing use ws://127.0.0.1:8080/ws. Remote connections require WSS.
 Calls lists available players across all Minecraft servers using this relay.
 Select a name to ring them for up to 30 seconds. They open the phone and
 choose Answer or Decline. Groups lists four shared rooms and occupancy.
-Anyone on the roster can join a room. Choose Mute or Hang up during a call.
+Any connected player can join a room. Choose Mute or Hang up during a call.
 Hiding the phone keeps the call active with a status indicator. Leaving the
 world or losing the connection ends it. There is no automatic call resumption.
 

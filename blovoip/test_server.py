@@ -65,3 +65,38 @@ class Calls(unittest.IsolatedAsyncioTestCase):
                     await ws.receive_str(timeout=.08)
         await self.a.send_str("leave")
         await self.state(self.a, "idle||")
+
+
+class PublicCalls(unittest.IsolatedAsyncioTestCase):
+    async def test_open_node(self):
+        from unittest.mock import patch
+        from server import configured_app
+        with patch.dict("os.environ", PUBLIC_MODE="true", USERS_FILE="/missing/users.json"):
+            app = configured_app()
+        async with TestClient(TestServer(app)) as client:
+            alice = await client.ws_connect("/ws", headers={"X-Player": "Alice"})
+            bob = await client.ws_connect("/ws", headers={"X-Player": "Bob"})
+            self.assertTrue((await alice.receive_str()).startswith("idle||"))
+            self.assertIn("|Bob|", await alice.receive_str())
+            self.assertIn("|Alice|", await bob.receive_str())
+            await alice.send_str("call Bob")
+            self.assertTrue((await bob.receive_str()).startswith("incoming|Alice|"))
+            await bob.send_str("accept Alice")
+            self.assertTrue((await bob.receive_str()).startswith("direct|Alice|"))
+            await alice.send_bytes(FRAME)
+            self.assertEqual(await bob.receive_bytes(timeout=1), FRAME)
+            for name in ("", "ALICE", "bad|name"):
+                guest = await client.ws_connect("/ws", headers={"X-Player": name})
+                self.assertTrue((await guest.receive_str()).startswith("idle||"))
+                self.assertRegex(await bob.receive_str(),
+                                 r"^direct\|Alice\|Guest_[a-f0-9]{10}")
+
+    async def test_private_default(self):
+        from unittest.mock import patch
+        from server import configured_app
+        with patch.dict("os.environ", {"USERS_FILE": "/missing/users.json"}, clear=True):
+            with self.assertRaises(FileNotFoundError):
+                configured_app()
+        with patch.dict("os.environ", PUBLIC_MODE="typo"):
+            with self.assertRaises(ValueError):
+                configured_app()

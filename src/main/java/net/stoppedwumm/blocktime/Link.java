@@ -29,14 +29,21 @@ final class Link implements WebSocket.Listener {
             Properties props = new Properties();
             try (Reader r = Files.newBufferedReader(file)) { props.load(r); }
             String token = props.getProperty("token", "").trim();
-            if (token.isEmpty()) { notice = "Set token"; closed = true; return; }
             URI uri = URI.create(props.getProperty("url"));
             if (!"wss".equals(uri.getScheme()) && !("ws".equals(uri.getScheme())
                     && List.of("localhost","127.0.0.1","[::1]").contains(uri.getHost())))
                 throw new IllegalArgumentException();
-            HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8))
-                .header("X-Player", name).header("Authorization", "Bearer " + token)
-                .buildAsync(uri, this).exceptionally(e -> { close(); return null; });
+            var builder = HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8))
+                .header("X-Player", name);
+            if (!token.isEmpty()) builder.header("Authorization", "Bearer " + token);
+            builder.buildAsync(uri, this).exceptionally(e -> {
+                close();
+                Throwable cause = e instanceof CompletionException ? e.getCause() : e;
+                if (cause instanceof WebSocketHandshakeException handshake
+                        && handshake.getResponse().statusCode() == 401)
+                    notice = token.isEmpty() ? "Set token" : "Check token";
+                return null;
+            });
         } catch (Exception e) { close(); notice = "Check config"; }
     }
 
