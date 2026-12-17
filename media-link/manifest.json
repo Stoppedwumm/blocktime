@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Blocktime Media Link",
+  "description": "Pair a YouTube or YouTube Music tab with your local Minecraft phone.",
+  "version": "1.5.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "offscreen", "tabCapture"],
+  "host_permissions": ["http://127.0.0.1/*", "https://www.youtube.com/*", "https://music.youtube.com/*"],
+  "action": {"default_popup": "popup.html"},
+  "background": {"service_worker": "worker.js"}
+}

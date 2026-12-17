@@ -27,6 +27,7 @@ public final class Phone {
     private int index;
     private Link link;
     private final Rooms rooms=new Rooms();
+    private final Media media=new Media();
     private final Gallery gallery = new Gallery();
     private final Recipes recipes = new Recipes();
     private final Calculator calc = new Calculator();
@@ -78,7 +79,8 @@ public final class Phone {
     static void paint(Handset display) {
         var p = instance;
         String confirm = p.keys[5].getTranslatedKeyMessage().getString();
-        if (p.page.equals("Gallery")) p.gallery.draw(display,p.link,confirm);
+        if (p.isMedia()) p.media.draw(display,p.link,confirm);
+        else if (p.page.equals("Gallery")) p.gallery.draw(display,p.link,confirm);
         else if (p.page.equals("Recipes")) p.recipes.draw(display,p.link,confirm);
         else if (p.page.equals("Calc")) p.calc.draw(display,p.link,confirm);
         else if (p.page.equals("Arcade")) p.arcade.draw(display,p.link,confirm);
@@ -90,6 +92,7 @@ public final class Phone {
         }
     }
 
+    private boolean isMedia() { return page.equals("YouTube") || page.equals("Music"); }
     private boolean live() {
         return page.equals("Call") && (last.equals("room") || last.equals("direct"));
     }
@@ -104,6 +107,7 @@ public final class Phone {
             link=null;
         }
         if (!playing) {
+            media.close();
             hide(mc);
             if (link != null) link.close();
             link = null;
@@ -152,6 +156,7 @@ public final class Phone {
         }
     }
     private void open(String p) {
+        if (isMedia()) media.hide();
         if (page.equals("Gallery")) gallery.close();
         if (page.equals("Recipes")) recipes.close();
         page=p;
@@ -170,13 +175,17 @@ public final class Phone {
                 case "outgoing" -> new String[]{"Cancel"};
                 default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
             };
-            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade","Gallery","Recipes","Calc"};
+            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade","Gallery","Recipes","Calc","YouTube","Music"};
         };
     }
 
     private void navigate(Minecraft mc, int key) {
         String[] s = link.state;
         if (busy(s) != page.equals("Call") || !last.equals(s[0])) return;
+        if (isMedia()) {
+            if (media.press(key)) open("Home");
+            return;
+        }
         if (page.equals("Gallery") || page.equals("Recipes") || page.equals("Calc")) {
             boolean done = switch (page) {
                 case "Gallery" -> gallery.press(key);
@@ -201,9 +210,12 @@ public final class Phone {
         String[] items = rows(s);
         index = Math.min(index, items.length - 1);
         if (key != 5) {
-            if (page.equals("Home")) index = key <= 2
-                ? Math.floorMod(index + (key == 1 ? -3 : 3), items.length)
-                : index/3*3 + Math.floorMod(index%3 + (key == 3 ? -1 : 1),3);
+            if (page.equals("Home")) {
+                int row=index/3, col=index%3;
+                if (key<=2) row=Math.floorMod(row+(key==1 ? -1 : 1),4);
+                else col=Math.floorMod(col+(key==3 ? -1 : 1),row==3 ? 2 : 3);
+                index=Math.min(row*3+col,items.length-1);
+            }
             else if (key == 3 && !busy(s)) { exitCamera(mc); open("Home"); }
             else index = Math.floorMod(index + (key == 1 || key == 3 ? -1 : 1), items.length);
             return;
@@ -212,6 +224,7 @@ public final class Phone {
         switch (page) {
             case "Home" -> {
                 if (index>=6) {
+                    if (index>=9) media.open(index==10);
                     if (index==6) gallery.open(mc.gameDirectory.toPath().resolve("screenshots"));
                     if (index==7) recipes.open(RecipeIndex.read(mc));
                     open(choice);

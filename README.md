@@ -18,8 +18,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.4.1.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.4.1.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.5.0.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.5.0.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -67,7 +67,7 @@ The pose is local and follows the selected main hand.
 
 ## Phone apps
 
-The bottom row of the 3×3 home screen works without a relay connection.
+Gallery, Recipes and Calc work without a relay connection.
 Use arrows to move and the configured confirm key (Left Alt or Option) to select.
 
 - **Gallery** reads local PNGs from the screenshots folder, newest first, six at
@@ -83,6 +83,46 @@ Use arrows to move and the configured confirm key (Left Alt or Option) to select
 - **Calc** evaluates decimal arithmetic from left to right. Select +/- to
   change sign, % to divide by 100, DEL to erase a digit, or AC to reset.
   Press Left at the left edge of the keypad to return home.
+
+## YouTube and YouTube Music
+
+The last row opens **YouTube** and **Music**. Both use the optional Blocktime
+Media Link extension in desktop Chrome 116+ on the same computer. Audio plays
+in your normal browser tab. The phone mirrors a small video preview or shows
+YouTube Music track details. No BLOVOIP connection or API key is needed.
+
+1. Unzip the companion archive and keep the extracted folder. Alternatively
+   use the repository's `media-link` folder. Open `chrome://extensions`,
+   turn on Developer mode, click **Load unpacked** and select the folder
+   containing `manifest.json`. Pin **Blocktime Media Link**.
+2. In a Minecraft world, open the phone and select **YouTube** or **Music**.
+   Note the eight-digit session code. Leave the world running.
+3. Open a video on https://www.youtube.com/ or a song on https://music.youtube.com/
+   in Chrome. Start it, click the extension on that tab, enter the code and
+   select **Connect this tab**. Repeat in the other tab to use both apps.
+4. Return to Minecraft. Up/Down cycles actions. Alt/Option or Right activates
+   play/pause, next, previous, 10-second seeks, volume, search or results.
+   Left goes back. Search uses the arrow keypad, underscore for space and Go
+   to submit. Choose a result to load it in the paired tab. Searching navigates
+   that tab, so it can interrupt playback. Results lists up to 15 visible links.
+5. Opening another phone app or putting the phone away stops frame delivery.
+   The browser can keep playing. Choose **Disconnect both apps** in the
+   extension to end tab sharing. Leaving the world closes the bridge.
+   Reconnect with the new code when you rejoin.
+
+The bridge listens only on 127.0.0.1 port 38761 after opening a media app.
+Don't share the pairing code. Chrome captures the selected YouTube tab and
+crops to the visible video area before sending 108×61 previews locally at
+up to about 11 fps. Anything over that area may appear in the preview.
+Music sends metadata only. Names, results and playback state are exchanged
+locally. No credentials, video files or songs are saved by the mod.
+
+Keep the player fully visible in its tab. If playback is blocked, interact
+with the tab first and handle consent or sign-in there. Protected content
+may appear black. Site layout changes, ad breaks, browser permissions or
+unavailable player buttons may limit controls. Previous restarts the current
+track if the player has no previous button. The mod does not unlock Premium
+features. Switching the selected tab away from YouTube ends the connection.
 
 ## NeoForge settings
 

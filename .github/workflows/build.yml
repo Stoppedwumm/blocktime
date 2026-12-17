@@ -19,6 +19,12 @@ jobs:
         with:
           name: Blocktime-Fabric-1.21.11
           path: build/libs/*.jar
+      - run: for file in media-link/*.js; do node --check "$file"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blocktime-Media-Link
+          path: media-link/
+          if-no-files-found: error
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

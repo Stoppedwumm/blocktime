@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Blocktime Media Link</title>
+<style>
+body{background:#121217;color:white;width:248px;margin:18px;font:14px/1.5 system-ui}
+strong{font-size:18px}p{color:#c7c7d4}input,button{box-sizing:border-box;border:0;border-radius:9px;padding:10px;font:inherit;width:100%;margin-bottom:8px}
+input{letter-spacing:3px;text-align:center}button{background:#e11b41;color:white;cursor:pointer}#stop{background:#30303e}
+</style>
+<strong>Blocktime Media Link</strong>
+<p>Enter the code from your phone. YouTube shares the video area of this tab with Minecraft. Music shares track details only. Audio stays in the browser.</p>
+<form><input aria-label="Phone code" pattern="[0-9]{8}" placeholder="00000000" required maxlength="8" autofocus>
+<button>Connect this tab</button></form>
+<button id="stop">Disconnect both apps</button>
+<output></output>
+<script src="popup.js"></script>

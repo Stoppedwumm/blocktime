@@ -7,7 +7,7 @@ import org.joml.Matrix3x2fStack;
 final class Handset {
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
     static final int WHITE = 0xfffafaff, ORANGE = 0xffff843a, INK = 0xff111421;
-    private static final int[] COLORS = {0xff20bd61,0xff347eff,0xff67657d,0xfff35078,0xff7357ef,0xffda7927,0xff38a4ae,0xfffefeff,0xff363841};
+    private static final int[] COLORS = {0xff20bd61,0xff347eff,0xff67657d,0xfff35078,0xff7357ef,0xffda7927,0xff38a4ae,0xfffefeff,0xff363841,0xfffc1637,0xff15151c};
     record Label(String text, float x, float y, int color, float scale) {}
     final java.util.List<Label> labels = new java.util.ArrayList<>();
     final int[] pixels = new int[122*244];
@@ -100,12 +100,12 @@ final class Handset {
     void draw(String page, String[] items, int selected, String[] state, Link link, String confirm) {
         frame(page.equals("Home") ? "Blocktime" : Phone.camera ? Phone.selfie ? "Front lens" : "Rear lens" : page,link);
         if (page.equals("Home")) {
-            for (int i=0;i<9;i++) {
-                int x = 26+35*(i%3), y = 64+49*(i/3);
+            for (int i=0;i<items.length;i++) {
+                int x = (i>=9 ? 43 : 26)+35*(i%3), y = 58+38*(i/3);
                 var m = pose();
                 m.pushMatrix();
                 m.translate(x,y);
-                m.scale(.70f,.70f);
+                m.scale(.59f,.59f);
                 m.translate(-x,-y);
                 box(x-18,y-15,37,36,10,0x99000000);
                 if (selected == i) box(x-21,y-21,42,42,13,WHITE);
@@ -151,12 +151,18 @@ final class Handset {
                     box(x-10,y-11,7,4,2,0xffea4335);
                     box(x-12,y-4,4,6,2,0xfffbbc04);
                     box(x-8,y+3,8,4,2,0xff34a853);
-                } else {
+                } else if (i==8) {
                     box(x-10,y-12,20,6,2,WHITE);
                     for (int j=0;j<9;j++) box(x-10+j%3*7,y-3+j/3*6,5,4,1,j%3==2 ? ORANGE : WHITE);
+                } else {
+                    if (i==10) {
+                        box(x-14,y-14,28,28,14,COLORS[9]);
+                        box(x-11,y-11,22,22,11,INK);
+                    }
+                    for (int j=0;j<10;j++) box(x-4+j,y-9+j,1,19-j*2,0,WHITE);
                 }
                 m.popMatrix();
-                small(items[i],x,y+18,WHITE);
+                small(items[i],x,y+14,WHITE);
             }
             label(!link.notice.isEmpty() ? link.notice : state[0].equals("idle") ? "Connected" : "Offline",61,199,WHITE);
         } else {
