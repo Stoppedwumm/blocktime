@@ -9,7 +9,7 @@ person. The illuminated screen, buttons, frame and rear cameras move with
 the model. The real offhand item stays equipped and usable. B restores its
 usual appearance. Other players cannot see your phone.
 
-The camera hides the phone and hands for the exposure. With the phone put
+The front lens shows your avatar reaching toward the camera. With the phone put
 away, incoming calls and microphone status appear in the action bar.
 
 ## Install
@@ -18,8 +18,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.4.0.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.4.0.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.4.1.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.4.1.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -54,6 +54,16 @@ when hidden. Camera and Selfie open a full-window viewfinder. Aim with the mouse
 and confirm Take photo. Flip lens switches views. Photos go into the instance's
 screenshots folder before the HUD is drawn. Nothing is uploaded. The camera
 works even without BLOVOIP.
+
+### Selfie pose
+
+Open Selfie or flip the camera to the front lens. Your character raises the
+offhand and looks towards the phone. The preview and saved shot show the
+extended arm. The handset itself stays outside its own lens view. Use F5
+while in Selfie to see the phone in your hand from behind or in front.
+Taking a photo in this view captures the third-person pose. Cycle back to
+first person for the lens view. Left or B restores the original perspective.
+The pose is local and follows the selected main hand.
 
 ## Phone apps
 

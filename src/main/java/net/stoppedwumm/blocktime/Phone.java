@@ -102,7 +102,7 @@ public final class Phone implements ClientModInitializer {
                 }
                 last = s[0];
             }
-            if (camera && mc.options.getPerspective() != Perspective.FIRST_PERSON) exitCamera(mc);
+            if (camera && !selfie && mc.options.getPerspective() != Perspective.FIRST_PERSON) exitCamera(mc);
         }
         for (int i = 0; i < keys.length; i++) while (keys[i].wasPressed()) {
             if (!playing || mc.currentScreen != null) continue;
@@ -200,7 +200,10 @@ public final class Phone implements ClientModInitializer {
             }
             case "Camera" -> {
                 if (index == 0) capture = true;
-                else if (index == 1) selfie = !selfie;
+                else if (index == 1) {
+                    selfie = !selfie;
+                    mc.options.setPerspective(Perspective.FIRST_PERSON);
+                }
                 else exitCamera(mc);
             }
             case "Calls" -> { if (!s[2].isEmpty()) link.command("call " + choice); }

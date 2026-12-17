@@ -2,6 +2,7 @@ package net.stoppedwumm.blocktime.mixin;
 
 import net.stoppedwumm.blocktime.Display;
 import net.stoppedwumm.blocktime.Phone;
+import net.stoppedwumm.blocktime.SelfiePose;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.entity.feature.PlayerHeldItemFeatureRenderer;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
@@ -26,14 +27,22 @@ abstract class ThirdPerson {
         var player = MinecraftClient.getInstance().player;
         if (!Phone.held() || player == null || state.id != player.getId() || arm == state.mainArm) return;
         ci.cancel();
-        if (Phone.camera) return;
+        if (Phone.camera && (!Phone.selfie || MinecraftClient.getInstance().options.getPerspective().isFirstPerson())) return;
         var layer = (PlayerHeldItemFeatureRenderer<?,?>)(Object)this;
         if (!(layer.getContextModel() instanceof PlayerEntityModel model)) return;
         pose.push();
         model.setArmAngle(state,arm,pose);
         float side = arm == Arm.LEFT ? 1 : -1;
-        pose.translate(side*.065f,.425f,-.165f);
-        pose.multiply(new Quaternionf().rotationYXZ(side*.36f,-.4f,0));
+        if (Phone.camera && Phone.selfie) {
+            // Follow the wrist, then undo the arm rotation so the handset stays upright.
+            pose.translate(0,SelfiePose.REACH,0);
+            pose.multiply(new Quaternionf().rotationX(-SelfiePose.armAngle(state.pitch)));
+            pose.translate(0,-SelfiePose.GRIP,0);
+            pose.multiply(new Quaternionf().rotationY(-side*.43f));
+        } else {
+            pose.translate(side*.065f,.425f,-.165f);
+            pose.multiply(new Quaternionf().rotationYXZ(side*.36f,-.4f,0));
+        }
         pose.scale(-.00175f,.00175f,.00175f);
         Display.submit(pose,queue,light);
         pose.pop();

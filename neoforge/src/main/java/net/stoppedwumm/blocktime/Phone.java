@@ -132,7 +132,7 @@ public final class Phone {
                 }
                 last = s[0];
             }
-            if (camera && mc.options.getCameraType() != CameraType.FIRST_PERSON) exitCamera(mc);
+            if (camera && !selfie && mc.options.getCameraType() != CameraType.FIRST_PERSON) exitCamera(mc);
         }
         for (int i = 0; i < keys.length; i++) while (keys[i].consumeClick()) {
             if (!playing || mc.screen != null) continue;
@@ -230,7 +230,10 @@ public final class Phone {
             }
             case "Camera" -> {
                 if (index == 0) capture = true;
-                else if (index == 1) selfie = !selfie;
+                else if (index == 1) {
+                    selfie = !selfie;
+                    mc.options.setCameraType(CameraType.FIRST_PERSON);
+                }
                 else exitCamera(mc);
             }
             case "Calls" -> { if (!s[2].isEmpty()) link.command("call " + choice); }

@@ -1,6 +1,7 @@
 package net.stoppedwumm.blocktime.mixin;
 
 import net.stoppedwumm.blocktime.Phone;
+import net.stoppedwumm.blocktime.SelfiePose;
 
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.MinecraftClient;
@@ -22,19 +23,20 @@ abstract class Lens {
     private void blocktime$lens(CallbackInfo ci) {
         var mc = MinecraftClient.getInstance();
         if (!Phone.camera || mc.player == null || thirdPerson) return;
-        // Test the space in front of the player using vanilla's camera collision rays.
         float y = yaw, p = pitch;
-        setRotation(y + 180, -p);
-        float distance = clipToSpace(Phone.selfie ? 1.35f : .52f);
-        moveBy(-distance, 0, 0);
-        float side = mc.player.getMainArm() == Arm.RIGHT ? -1 : 1;
+        float side = mc.player.getMainArm() == Arm.RIGHT ? 1 : -1;
         if (Phone.selfie) {
+            var lens = SelfiePose.lens(p,side);
             thirdPerson = true;
-            moveBy(0, .04f, -.16f * side);
-            setRotation(y + 180 - side * 7, 12 - p);
+            // Clip along the entire shoulder-to-lens offset, including the lateral component.
+            setRotation(y + 180 + lens.yaw(), lens.elevation());
+            moveBy(-clipToSpace(lens.distance()), 0, 0);
+            setRotation(y + 180 + lens.yaw(), lens.elevation() + 14f);
         } else {
+            setRotation(y + 180, -p);
+            moveBy(-clipToSpace(.52f), 0, 0);
             setRotation(y, p);
-            moveBy(0, -.10f, .16f * side);
+            moveBy(0, -.10f, -.16f * side);
         }
     }
 }

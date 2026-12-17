@@ -35,7 +35,7 @@ abstract class FirstPerson {
         at=@At(value="INVOKE",target="Lnet/minecraft/client/render/GameRenderer;getEntityRenderDispatcher()Lnet/minecraft/client/render/command/RenderDispatcher;"))
     private void blocktime$draw(float delta, MatrixStack pose, OrderedRenderCommandQueue queue,
             ClientPlayerEntity player, int light, CallbackInfo ci) {
-        if (!Phone.held() || Phone.capture) return;
+        if (!Phone.held() || Phone.capture || (Phone.camera && Phone.selfie)) return;
         Arm arm = player.getMainArm() == Arm.RIGHT ? Arm.LEFT : Arm.RIGHT;
         float side = arm == Arm.LEFT ? -1 : 1;
         pose.push();
