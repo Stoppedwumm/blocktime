@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "blocktime_server",
+  "version": "1.6.0",
+  "name": "Blocktime Server",
+  "environment": "server",
+  "entrypoints": {"server": ["net.stoppedwumm.blocktime.PresenceServer"]},
+  "depends": {"fabricloader": ">=0.18.4", "minecraft": "1.21.11", "java": ">=21", "fabric-api": "*"}
+}

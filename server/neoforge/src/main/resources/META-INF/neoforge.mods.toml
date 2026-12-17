@@ -1,0 +1,23 @@
+modLoader="javafml"
+loaderVersion="[10,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="blocktime_server"
+version="1.6.0"
+displayName="Blocktime Server"
+description="Optional server-side phone presence for Blocktime."
+
+[[dependencies.blocktime_server]]
+modId="neoforge"
+type="required"
+versionRange="[21.11.48,21.12)"
+ordering="NONE"
+side="SERVER"
+
+[[dependencies.blocktime_server]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.11]"
+ordering="NONE"
+side="SERVER"

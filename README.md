@@ -1,13 +1,13 @@
 # Blocktime
 
-A client-only phone for Minecraft Java 1.21.11 with a separate BLOVOIP voice relay.
-No Minecraft server mod, resource pack or plugin is needed.
+A client phone for Minecraft Java 1.21.11 with a separate BLOVOIP voice relay.
+The phone works on its own. An optional Minecraft server mod lets players see each other’s phones.
 
 Press B to hold the phone. The client renders a three-dimensional handset in
 the first-person hand pass and attaches it to your player's offhand in third
 person. The illuminated screen, buttons, frame and rear cameras move with
 the model. The real offhand item stays equipped and usable. B restores its
-usual appearance. Other players cannot see your phone.
+usual appearance. On servers without the optional add-on, the phone stays local.
 
 The front lens shows your avatar reaching toward the camera. With the phone put
 away, incoming calls and microphone status appear in the action bar.
@@ -18,8 +18,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.5.1.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.5.1.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.6.0.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.6.0.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -30,6 +30,31 @@ older installation, set the URL in NeoForge settings or edit
 Both clients use the same `config/blocktime.properties` settings and can
 call each other on the same public or private BLOVOIP node. Upgrade the relay and both clients to 1.3.0 for custom rooms, invitations and per-player volume.
 
+### Optional phone sharing on dedicated servers
+
+Put **one** matching server JAR in the Minecraft server's mods folder and restart.
+Players can join without Blocktime. The server still needs its usual loader
+and any requirements imposed by the rest of the modpack.
+
+| Dedicated server | File | Additional dependency |
+| --- | --- | --- |
+| Fabric 1.21.11 | `blocktime-server-fabric-1.6.0.jar` | Fabric API for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-server-neoforge-1.6.0.jar` | None |
+
+Use the regular client JAR on players' computers. When both sides support the
+optional channel, nearby Blocktime users (up to 64 blocks away in the same
+dimension) see a 3D phone in the offhand and a public activity screen. Try
+opening Messages, typing, starting a game or switching to the selfie lens.
+The sender's real offhand item stays equipped. Users without the client mod
+continue to see the normal offhand item.
+
+Sharing is automatic on participating servers. The server assigns the sender's
+entity ID and forwards a predefined activity code. The code can reveal that
+someone is typing, searching, calling, using a specific app or playing a game.
+No phone screen pixels, typed text, search terms, contact names, track titles,
+pictures or pairing codes are sent through this feature. Putting away the
+phone clears the activity. Clients expire stale entries after about six seconds.
+
 ### Build from source
 
 From the repository root with Gradle 9.2.1 and JDK 21, run
@@ -38,7 +63,9 @@ The outputs are in `neoforge/build/libs` and `build/libs` respectively.
 Run `gradle -p neoforge runClient` to launch a NeoForge development client.
 The NeoForge project uses the shared networking, contact menu, phone renderer, language assets and mixin
 configuration from the root source tree. Check out the entire repository.
-GitHub Actions builds the two mod JARs separately.
+Build the optional dedicated server JARs with `gradle -p server/fabric build`
+and `gradle -p server/neoforge build`. Each outputs to its own `build/libs`.
+GitHub Actions builds all four JARs separately.
 
 ### Controls
 
@@ -54,6 +81,33 @@ when hidden. Camera and Selfie open a full-window viewfinder. Aim with the mouse
 and confirm Take photo. Flip lens switches views. Photos go into the instance's
 screenshots folder before the HUD is drawn. Nothing is uploaded. The camera
 works even without BLOVOIP.
+
+### Typing and Messages
+
+Selecting a text field transfers keyboard input to the phone. Edit with the
+usual cursor, deletion and clipboard shortcuts. Enter confirms and Esc cancels
+without submitting. The editor appears on the 3D screen. This applies to
+search, room names, friend codes, player names and whispers.
+
+Open **Messages** in the bottom right. Select a saved conversation, an online
+player or **New message** to enter a username. Confirm in a thread to write,
+then press Enter to send. Up and Down scroll history. Left returns to the
+inbox. An unread badge counts conversations since joining.
+
+Messages sends only Minecraft `/msg <player> <text>` on the current server.
+The recipient can use vanilla chat. No phone-sharing add-on, BLOVOIP account
+or relay connection is needed. The server must support whispers and the
+recipient normally needs to be online. Server operators and plugins can read
+whispers. There is no cross-server delivery, offline queue or read receipt.
+
+The client records both incoming and outgoing vanilla whisper chat events,
+including messages sent through regular chat while the phone is hidden.
+The sender's copy appears when Minecraft echoes it. Servers that suppress or
+replace the standard whisper events with custom text may not show history.
+The server may reject a message even when it is typed successfully.
+Plaintext history stays under `blocktime-messages/<account UUID>/` inside
+the Minecraft instance. Each server address or single-player world has a
+separate file. To clear it, close Minecraft and remove the desired file.
 
 ### Selfie pose
 
@@ -74,8 +128,7 @@ Use arrows to move and the configured confirm key (Left Alt or Option) to select
   a time. Use Up/Down to browse and confirm to switch between thumbnails and a
   fitted photo. Press Left in the grid to go home. Reopen to refresh.
 - **Recipes** searches unlocked recipe outputs in the current world's recipe
-  book. Use the on-phone keyboard, underscore for space, DEL to erase, and Go
-  to browse matches. An empty query lists everything. Confirm a result to see
+  book. Select **Type search** and press Enter to browse matches. An empty query lists everything. Confirm a result to see
   its station, output count and numbered ingredient layout. Up/Down selects
   an occupied slot and Right cycles alternatives. Left goes back. Choose Out
   to exit. Search runs locally. Reopen after unlocking more recipes. Custom
@@ -113,8 +166,7 @@ YouTube Music track details. No BLOVOIP connection or API key is needed.
    Playback may still require pressing Play.
 4. Return to Minecraft. Up/Down cycles actions. Alt/Option or Right activates
    play/pause, next, previous, 10-second seeks, volume, search or results.
-   Left goes back. Search uses the arrow keypad, underscore for space and Go
-   to submit. Choose a result to load it in the paired tab. Searching navigates
+   Left goes back. Search uses your keyboard and Enter to submit. Choose a result to load it in the paired tab. Searching navigates
    that tab, so it can interrupt playback. Results lists up to 15 visible links.
 5. Opening another phone app or putting the phone away stops frame delivery.
    The browser can keep playing. Leaving the world closes the bridge and
@@ -171,9 +223,8 @@ current game client session. Friend requests are under Friends → Requests.
 
 ## Voice rooms
 
-The room directory starts empty. Open **Groups → Create room**. Use the
-arrows and confirm to type up to 14 characters on the phone. The last row
-includes space, delete, OK and cancel. Choose OK and select an access mode
+The room directory starts empty. Open **Groups → Create room**. Type a name
+of up to 14 characters and press Enter. Select an access mode
 to create and join the room. Selecting an existing room shows its owner
 and access mode before you join.
 
@@ -211,9 +262,8 @@ appears below the menu. Both people must use the same BLOVOIP node.
 - **This server** matches available relay names against Minecraft's local tab
   list. Select a player, then Send request. Only the selected name is sent from the tab list. Public names are unverified, so confirm the code with your friend when
   identity matters. Minecraft server membership is a local filter.
-- **Add by code** works across servers and with offline contacts. Up and down
-  change a digit, left and right move the cursor, and confirm sends the request.
-  Left at the first digit returns to Friends.
+- **Add by code** works across servers and with offline contacts. Type the
+  eight-digit code and press Enter to send a request. Esc cancels.
 - **Requests** shows pending invitations. Select a person to accept or decline.
   **Sent** lets you cancel an outgoing request.
 - **My friends** lists available (+), busy (*) and offline (-) contacts. Select a

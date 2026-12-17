@@ -16,6 +16,11 @@ final class Arcade {
     private int game, selection, score, clock, food, direction, next, lane, cursor, first, second;
     private boolean menu=true,paused,over,won;
 
+    Activity activity() {
+        if (menu) return Activity.ARCADE;
+        return switch (game) { case 0 -> Activity.ORCHARD; case 1 -> Activity.DRIVE; default -> Activity.PAIRS; };
+    }
+
     void menu() { menu=true; selection=game; }
 
     private void start(int id) {

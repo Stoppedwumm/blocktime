@@ -6,18 +6,16 @@ import static net.stoppedwumm.blocktime.Handset.*;
 final class Recipes {
     record Card(String result, String station, int width, List<List<String>> slots) {}
     private enum Mode { SEARCH, RESULTS, DETAIL }
-    private static final String[] KEYS="A B C D E F G H I J K L M N O P Q R S T U V W X Y Z _ DEL Go Out".split(" ");
     private static final int BLUE=0xff2667d8;
     private List<Card> all=List.of(), hits=List.of();
     private Mode mode;
     private String query;
-    private int cursor, pick, slot, option;
+    private int pick, slot, option;
 
     void close() { all=hits=List.of(); }
     void open(List<Card> cards) {
         all=hits=cards;
         query="";
-        cursor=28;
         pick=0;
         mode=Mode.SEARCH;
     }
@@ -40,21 +38,21 @@ final class Recipes {
     boolean press(int key) {
         switch (mode) {
             case SEARCH -> {
-                if (key==3 && cursor%6==0) return true;
-                if (key!=5) cursor=Math.floorMod(cursor+switch(key) {
-                    case 1 -> -6; case 2 -> 6; case 3 -> -1; default -> 1;
-                },30);
-                else if (cursor==29) return true;
-                else if (cursor==28) {
-                    if (!hits.isEmpty()) mode=Mode.RESULTS;
-                } else {
-                    if (cursor==27) query=query.substring(0,Math.max(0,query.length()-1));
-                    else if (query.length()<15) query+=cursor==26 ? " " : KEYS[cursor];
+                if (key==3) return true;
+                if (key==1 || key==2) pick=1-pick;
+                else if (pick==0) PhoneTextBox.edit("Find recipe",query,64,value->{
+                    query=value.strip();
                     filter();
+                    if (!hits.isEmpty()) mode=Mode.RESULTS;
+                });
+                else {
+                    query="";
+                    filter();
+                    if (!hits.isEmpty()) mode=Mode.RESULTS;
                 }
             }
             case RESULTS -> {
-                if (key==3) mode=Mode.SEARCH;
+                if (key==3) { mode=Mode.SEARCH; pick=0; }
                 else if (key>=4) {
                     mode=Mode.DETAIL;
                     slot=-1;
@@ -101,12 +99,12 @@ final class Recipes {
         h.label(query.isEmpty() ? "All recipes" : query,61,75,INK);
         if (mode==Mode.SEARCH) {
             h.small(all.isEmpty() ? "No recipes unlocked" : hits.size()+" results",61,94,BLUE);
-            for (int i=0;i<30;i++) {
-                int x=11+i%6*17,y=106+i/6*20;
-                h.box(x,y,16,18,4,i==cursor ? BLUE : 0xffe9eef6);
-                h.small(KEYS[i],x+8,y+6,i==cursor ? WHITE : INK);
+            for (int i=0;i<2;i++) {
+                int y=116+i*34;
+                h.box(11,y,100,26,10,i==pick ? BLUE : 0xffe9eef6);
+                h.label(i==0 ? "Type search" : "Browse all",61,y+9,i==pick ? WHITE : INK);
             }
-            h.finish("Go: list  Out: exit");
+            h.finish("< Home  "+confirm);
         } else {
             int start=Math.max(0,pick-4);
             for (int i=start;i<Math.min(start+5,hits.size());i++) {

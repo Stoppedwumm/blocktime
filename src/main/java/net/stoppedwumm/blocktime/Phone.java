@@ -1,6 +1,8 @@
 package net.stoppedwumm.blocktime;
 
 import java.util.*;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -20,19 +22,42 @@ public final class Phone implements ClientModInitializer {
     private int index;
     private Link link;
     private final Rooms rooms=new Rooms();
+    private final Messages messages=new Messages();
+    private Object messageConnection;
     private final Media media=new Media();
     private final Gallery gallery = new Gallery();
     private final Recipes recipes = new Recipes();
     private final Calculator calc = new Calculator();
     private final Arcade arcade=new Arcade();
-    private final Contacts contacts = new Contacts(() -> {
+    private final Contacts contacts = new Contacts(this::roster);
+    private List<String> roster() {
         var connection = MinecraftClient.getInstance().getNetworkHandler();
         return connection == null ? List.of() : connection.getListedPlayerListEntries().stream()
             .map(entry -> entry.getProfile().name()).toList();
-    });
+    }
+
+    private void connectMessages(MinecraftClient mc) {
+        var connection=mc.getNetworkHandler();
+        if (connection==null || connection==messageConnection) return;
+        messageConnection=connection;
+        var local=mc.getServer();
+        String scope=local!=null ? "world:"+local.getSavePath(net.minecraft.util.WorldSavePath.ROOT).toAbsolutePath().normalize()
+            : "server:"+(mc.getCurrentServerEntry()==null ? connection.getConnection().getAddress().toString() : mc.getCurrentServerEntry().address.toLowerCase(Locale.ROOT));
+        messages.connect(mc.runDirectory.toPath(),mc.player.getUuid(),scope);
+    }
+
+    public static void whisper(String peer,boolean mine,String text) {
+        var mc=MinecraftClient.getInstance();
+        if (instance==null || mc.player==null || mc.getNetworkHandler()==null) return;
+        instance.connectMessages(mc);
+        instance.messages.receive(peer,mine,text);
+    }
 
     public void onInitializeClient() {
         instance = this;
+        PayloadTypeRegistry.playC2S().register(PhoneSignal.ID,PhoneSignal.CODEC);
+        PayloadTypeRegistry.playS2C().register(PhoneSignal.ID,PhoneSignal.CODEC);
+        ClientPlayNetworking.registerGlobalReceiver(PhoneSignal.ID,(packet,ctx)->Presence.receive(packet.entity(),packet.activity()));
         var category = KeyBinding.Category.create(Identifier.of("blocktime", "phone"));
         String[] names = {"toggle", "up", "down", "left", "right", "confirm"};
         int[] codes = {GLFW_KEY_B, GLFW_KEY_UP, GLFW_KEY_DOWN, GLFW_KEY_LEFT, GLFW_KEY_RIGHT, GLFW_KEY_LEFT_ALT};
@@ -49,7 +74,9 @@ public final class Phone implements ClientModInitializer {
     static void paint(Handset display) {
         var p = instance;
         String confirm = p.keys[5].getBoundKeyLocalizedText().getString();
-        if (p.isMedia()) p.media.draw(display,p.link,confirm);
+        if (MinecraftClient.getInstance().currentScreen instanceof PhoneTextBox box) box.draw(display,p.link);
+        else if (p.page.equals("Messages")) p.messages.draw(display,p.link,confirm);
+        else if (p.isMedia()) p.media.draw(display,p.link,confirm);
         else if (p.page.equals("Gallery")) p.gallery.draw(display,p.link,confirm);
         else if (p.page.equals("Recipes")) p.recipes.draw(display,p.link,confirm);
         else if (p.page.equals("Calc")) p.calc.draw(display,p.link,confirm);
@@ -59,7 +86,31 @@ public final class Phone implements ClientModInitializer {
         else {
             var state = p.link.state;
             display.draw(p.page,p.rows(state),p.index,state,p.link,confirm);
+            if (p.page.equals("Home") && p.messages.unread()>0) display.unread(p.messages.unread());
         }
+    }
+
+    public static Activity remote(int id) { return Presence.activity(id); }
+
+    private Activity activity(MinecraftClient mc) {
+        if (!visible) return Activity.HIDDEN;
+        if (mc.currentScreen instanceof PhoneTextBox)
+            return page.equals("Recipes") || isMedia() ? Activity.SEARCH : Activity.TYPING;
+        if (camera) return selfie ? Activity.SELFIE : Activity.CAMERA;
+        return switch(page) {
+            case "Call" -> live() ? Activity.CALL : Activity.RING;
+            case "Calls" -> Activity.CALLS;
+            case "Groups" -> Activity.GROUPS;
+            case "Contacts" -> Activity.CONTACTS;
+            case "Arcade" -> arcade.activity();
+            case "Gallery" -> Activity.GALLERY;
+            case "Recipes" -> Activity.RECIPES;
+            case "Calc" -> Activity.CALC;
+            case "YouTube" -> Activity.VIDEO;
+            case "Music" -> Activity.MUSIC;
+            case "Messages" -> Activity.MESSAGES;
+            default -> Activity.HOME;
+        };
     }
 
     private boolean isMedia() { return page.equals("YouTube") || page.equals("Music"); }
@@ -77,6 +128,7 @@ public final class Phone implements ClientModInitializer {
             link=null;
         }
         if (!playing) {
+            messageConnection=null;
             media.close();
             hide(mc);
             if (link != null) link.close();
@@ -88,6 +140,7 @@ public final class Phone implements ClientModInitializer {
                          mc.getSession().getUsername(),address);
         }
         if (playing) {
+            connectMessages(mc);
             if (visible && isMedia()) media.tick(uri -> net.minecraft.util.Util.getOperatingSystem().open(uri));
             if (visible && page.equals("Arcade") && mc.currentScreen == null) arcade.tick();
             String[] s = link.state;
@@ -116,6 +169,9 @@ public final class Phone implements ClientModInitializer {
                 else { visible = true; open(busy(link.state) ? "Call" : "Home"); }
             } else if (visible) navigate(mc, i);
         }
+        boolean supported=playing && mc.getNetworkHandler()!=null && ClientPlayNetworking.canSend(PhoneSignal.ID);
+        Presence.update(mc.world,supported,activity(mc),
+            code -> ClientPlayNetworking.send(new PhoneSignal(0,code)));
     }
 
     private void hide(MinecraftClient mc) { visible = false; exitCamera(mc); open("Home"); }
@@ -127,6 +183,9 @@ public final class Phone implements ClientModInitializer {
         }
     }
     private void open(String p) {
+        var mc=MinecraftClient.getInstance();
+        if (mc.currentScreen instanceof PhoneTextBox) mc.setScreen(null);
+        if (page.equals("Messages")) messages.hide();
         if (isMedia()) media.hide();
         if (page.equals("Gallery")) gallery.close();
         if (page.equals("Recipes")) recipes.close();
@@ -146,13 +205,20 @@ public final class Phone implements ClientModInitializer {
                 case "outgoing" -> new String[]{"Cancel"};
                 default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
             };
-            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade","Gallery","Recipes","Calc","YouTube","Music"};
+            default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade","Gallery","Recipes","Calc","YouTube","Music","Messages"};
         };
     }
 
     private void navigate(MinecraftClient mc, int key) {
         String[] s = link.state;
         if (busy(s) != page.equals("Call") || !last.equals(s[0])) return;
+        if (page.equals("Messages")) {
+            if (messages.press(key,command -> {
+                if (mc.getNetworkHandler()!=null && mc.getNetworkHandler()==messageConnection)
+                    mc.getNetworkHandler().sendChatCommand(command);
+            })) open("Home");
+            return;
+        }
         if (isMedia()) {
             if (media.press(key)) open("Home");
             return;
@@ -184,7 +250,7 @@ public final class Phone implements ClientModInitializer {
             if (page.equals("Home")) {
                 int row=index/3, col=index%3;
                 if (key<=2) row=Math.floorMod(row+(key==1 ? -1 : 1),4);
-                else col=Math.floorMod(col+(key==3 ? -1 : 1),row==3 ? 2 : 3);
+                else col=Math.floorMod(col+(key==3 ? -1 : 1),3);
                 index=Math.min(row*3+col,items.length-1);
             }
             else if (key == 3 && !busy(s)) { exitCamera(mc); open("Home"); }
@@ -195,7 +261,8 @@ public final class Phone implements ClientModInitializer {
         switch (page) {
             case "Home" -> {
                 if (index>=6) {
-                    if (index>=9) media.open(index==10,mc.runDirectory.toPath().resolve("config"));
+                    if (index==11) messages.open(roster(),mc.player.getGameProfile().name());
+                    else if (index>=9) media.open(index==10,mc.runDirectory.toPath().resolve("config"));
                     if (index==6) gallery.open(mc.runDirectory.toPath().resolve("screenshots"));
                     if (index==7) recipes.open(RecipeIndex.read(mc));
                     open(choice);

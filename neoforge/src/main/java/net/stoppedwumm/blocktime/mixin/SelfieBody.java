@@ -1,6 +1,7 @@
 package net.stoppedwumm.blocktime.mixin;
 
 import net.stoppedwumm.blocktime.Phone;
+import net.stoppedwumm.blocktime.Activity;
 import net.stoppedwumm.blocktime.SelfiePose;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -16,7 +17,8 @@ import net.minecraft.world.entity.Avatar;
 abstract class SelfieBody {
     @Inject(method="extractRenderState(Lnet/minecraft/world/entity/Avatar;Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;F)V", at=@At("TAIL"))
     private void blocktime$faceLens(Avatar player, AvatarRenderState state, float delta, CallbackInfo ci) {
-        if (!Phone.camera || !Phone.selfie || player != Minecraft.getInstance().player) return;
+        if (player==Minecraft.getInstance().player ?
+            !(Phone.camera && Phone.selfie) : Phone.remote(state.id)!=Activity.SELFIE) return;
         // Turn only the rendered torso. Keep movement and server-facing rotations intact.
         state.bodyRot += state.yRot;
         var lens = SelfiePose.lens(state.xRot,state.mainArm == HumanoidArm.RIGHT ? 1 : -1);

@@ -1,0 +1,17 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.141'
+}
+
+group = 'net.stoppedwumm'
+version = '1.6.0'
+java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
+
+neoForge {
+    version = '21.11.48'
+}
+
+tasks.named('compileJava') {
+    source fileTree('../../src/main/java') { include 'net/stoppedwumm/blocktime/Activity.java' }
+    source fileTree('../../neoforge/src/main/java/net/stoppedwumm/blocktime') { include 'PhoneSignal.java' }
+}

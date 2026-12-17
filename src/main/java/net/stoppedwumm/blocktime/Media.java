@@ -4,15 +4,14 @@ import java.util.*;
 import static net.stoppedwumm.blocktime.Handset.*;
 
 final class Media {
-    private static final String[] KEYS="A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 _ DEL Go Back".split(" ");
     private static final String[] ACTIONS={"toggle","next","prev","forward","rewind","louder","quieter","search","results"};
     private static final String[] LABELS={"Play","Next","Previous","+10 sec","-10 sec","Volume +","Volume -","Search","Results"};
     private static final int RED=0xffff264e;
-    private enum Mode { PLAYER, SEARCH, RESULTS }
+    private enum Mode { PLAYER, RESULTS }
     private final MediaBridge bridge=new MediaBridge();
     private MediaBridge.Channel channel;
     private Mode mode;
-    private int selected, cursor, pick;
+    private int selected, pick;
     private String query="";
     private List<MediaBridge.Result> matches=List.of();
     private boolean waiting;
@@ -39,22 +38,6 @@ final class Media {
             if (key==4 && bridge.paired()) bridge.forget();
             return key==3;
         }
-        if (mode==Mode.SEARCH) {
-            if (key!=5) {
-                cursor=Math.floorMod(cursor+switch(key) {case 1 -> -5; case 2 -> 5; case 3 -> -1; default -> 1;},40);
-            } else if (cursor==39) mode=Mode.PLAYER;
-            else if (cursor==38) {
-                if (!query.isBlank()) {
-                    send("search",query);
-                    matches=List.of();
-                    waiting=true;
-                    pick=0;
-                    mode=Mode.RESULTS;
-                }
-            } else if (cursor==37) query=query.substring(0,Math.max(0,query.length()-1));
-            else if (query.length()<60) query+=cursor==36 ? " " : KEYS[cursor];
-            return false;
-        }
         if (mode==Mode.RESULTS) {
             if (key==3) mode=Mode.PLAYER;
             else if (!matches.isEmpty()) {
@@ -68,7 +51,15 @@ final class Media {
         }
         if (key==3) return true;
         if (key==1 || key==2) selected=Math.floorMod(selected+(key==1 ? -1 : 1),ACTIONS.length);
-        else if (selected==7) { mode=Mode.SEARCH; cursor=0; query=""; }
+        else if (selected==7) PhoneTextBox.edit("Search",query,60,value->{
+            if (value.isBlank() || !channel.online()) return;
+            query=value.strip();
+            send("search",query);
+            matches=List.of();
+            waiting=true;
+            pick=0;
+            mode=Mode.RESULTS;
+        });
         else if (selected==8) { mode=Mode.RESULTS; pick=0; waiting=false; matches=channel.track.results(); }
         else send(ACTIONS[selected],"");
         return false;
@@ -98,14 +89,6 @@ final class Media {
                 if (bridge.paired()) h.small("Right: unpair",61,170,ORANGE);
             }
             h.finish("< Home");
-        } else if (mode==Mode.SEARCH) {
-            h.small(query.isEmpty() ? "Search" : query.substring(Math.max(0,query.length()-17)),61,54,WHITE);
-            for (int i=0;i<40;i++) {
-                int x=11+i%5*20,y=67+i/5*17;
-                h.box(x,y,19,15,4,i==cursor ? RED : 0xff31313c);
-                h.small(KEYS[i],x+9,y+5,WHITE);
-            }
-            h.finish("Go: search");
         } else if (mode==Mode.RESULTS) {
             if (waiting && query.equalsIgnoreCase(t.query()) && t.results().size()>matches.size())
                 matches=t.results();

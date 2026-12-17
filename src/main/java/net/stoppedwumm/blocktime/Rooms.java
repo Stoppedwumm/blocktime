@@ -5,7 +5,6 @@ import java.util.*;
 final class Rooms {
     private static final String[] MODES = {"public","server","friends","private"};
     private static final String[] NAMES = {"Public","Only this server","Friends","Private"};
-    private static final String KEYS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
     private record Row(String label,String action) {}
     private record Room(String name,String count,String mode,String owner,String id,boolean mine) {
         String access() {
@@ -43,20 +42,6 @@ final class Rooms {
         var choices=new ArrayList<Row>();
         String title=screen, footer="< Back";
         switch(screen) {
-            case "Name" -> {
-                h.frame("Room name",l);
-                h.label(name.isEmpty()?"Type a name":name,61,51,Handset.ORANGE);
-                for (int i=0;i<42;i++) {
-                    int x=18+17*(i%6), y=68+17*(i/6);
-                    boolean active=i==index;
-                    h.box(x-7,y,15,15,3,active?Handset.WHITE:Handset.INK);
-                    String text=i<38 ? KEYS.substring(i,i+1) : new String[]{"..","<","OK","X"}[i-38];
-                    h.label(text,x,y+4,active?Handset.INK:Handset.WHITE);
-                }
-                h.label(index<38 ? name.length()+" / 14" : List.of("Space","Delete","Next","Cancel").get(index-38),61,195,Handset.WHITE);
-                h.finish(confirm+" Select");
-                return;
-            }
             case "Level" -> {
                 h.frame(editTarget,l);
                 h.label(level+"%",61,85,Handset.WHITE);
@@ -143,15 +128,6 @@ final class Rooms {
 
     boolean press(int key,Link l) {
         l.notice="";
-        if(screen.equals("Name")) {
-            if(key!=5) index=Math.floorMod(index+new int[]{0,-6,6,-1,1}[key],42);
-            else if(index==41) open("Rooms");
-            else if(index==40 && !name.isBlank()) { name=name.strip(); open("New room"); }
-            else if(index==39 && !name.isEmpty()) name=name.substring(0,name.length()-1);
-            else if(index<39 && name.length()<14 && (!name.isEmpty() || index<36))
-                name+=index==38 ? ' ' : KEYS.charAt(index);
-            return false;
-        }
         if(screen.equals("Level")) {
             if(key==5) {
                 if(volumeRow<2) l.volume(volumeRow==0,level);
@@ -165,7 +141,7 @@ final class Rooms {
             if(screen.equals("Rooms")) return true;
             open(switch(screen) {
                 case "Join" -> "Rooms";
-                case "New room" -> "Name";
+                case "New room" -> "Rooms";
                 case "Manage","Volume","Live" -> "Live";
                 default -> "Manage";
             });
@@ -177,7 +153,11 @@ final class Rooms {
         String action=row.action;
         switch(screen) {
             case "Rooms" -> {
-                if(action.equals("create")) { name=""; open("Name"); }
+                if(action.equals("create")) PhoneTextBox.edit("Room name","",14,value->{
+                    name=value.strip();
+                    if (name.matches("[a-zA-Z0-9][a-zA-Z0-9 _-]{0,13}")) open("New room");
+                    else l.notice="Invalid name";
+                });
                 else for(Room r:parse(l.state[3])) if(r.id.equals(action) && row.label.startsWith(r.name+" (")) {
                     selected=r; open("Join"); break;
                 }
