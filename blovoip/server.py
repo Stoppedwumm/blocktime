@@ -14,6 +14,8 @@ import numpy as np
 from aiohttp import web, WSMsgType
 
 ROOM_MODES = {"public", "friends", "server", "private"}
+RING_SECONDS = 30
+CONFIRM_SECONDS = 15
 SAMPLES = 320  # 20 ms at 16 kHz
 
 
@@ -22,6 +24,9 @@ class Peer:
         self.gains = {}
         self.server = ""
         self.room_protocol = False
+        self.calls_v2 = self.friends_only = False
+        self.avatar = ""
+        self.next_call = 0
         self.name = name
         self.code = self.snapshot = ""
         self.ws = ws
@@ -34,6 +39,7 @@ class Peer:
         self.target = ""
         self.frames.clear()
         self.deadline = 0
+        self.call_id = ""
 
     def send(self, message):
         if self.out.full():
@@ -62,6 +68,9 @@ class Directory:
             CREATE TABLE IF NOT EXISTS gains (
                 listener TEXT, speaker TEXT, percent INTEGER, PRIMARY KEY(listener, speaker)
             );
+            CREATE TABLE IF NOT EXISTS call_preferences (
+                code TEXT PRIMARY KEY, friends_only INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS profiles (
                 id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, name TEXT NOT NULL
             );
@@ -88,6 +97,8 @@ class Directory:
                                        (identity, p.code, p.name)).rowcount:
                         break
         p.gains = dict(self.db.execute("SELECT speaker,percent FROM gains WHERE listener=?", (p.code,)))
+        row = self.db.execute("SELECT friends_only FROM call_preferences WHERE code=?", (p.code,)).fetchone()
+        p.friends_only = bool(row and row[0])
         self.sessions[p.code] = p
         return True
 
@@ -235,12 +246,72 @@ class Relay:
         return (mode in ROOM_MODES and (mode != "server" or bool(p.server))
                 and (mode != "friends" or bool(p.code)))
 
-    def leave(self, p):
+    def allows_call(self, caller, recipient):
+        if not recipient.friends_only:
+            return True
+        if not caller.code or not recipient.code:
+            return False
+        pair = (caller.code, recipient.code)
+        return bool(self.directory.db.execute(
+            "SELECT 1 FROM edges WHERE accepted=1 AND "
+            "((sender=? AND recipient=?) OR (recipient=? AND sender=?))", pair + pair
+        ).fetchone())
+
+    def start_call(self, caller, recipient):
+        now = asyncio.get_running_loop().time()
+        if not caller.calls_v2 or (recipient and not recipient.calls_v2):
+            caller.send("error|Update clients")
+            return
+        if (not recipient or recipient is caller or caller.state != "idle"
+                or recipient.state != "idle" or not self.allows_call(caller, recipient)):
+            caller.send("error|Unavailable")
+            return
+        if caller.next_call > now:
+            caller.send("error|Try again soon")
+            return
+        caller.next_call = now + 3
+        caller.call_id = recipient.call_id = secrets.token_hex(12)
+        caller.state, caller.target = "outgoing", recipient.name
+        recipient.state, recipient.target = "incoming", caller.name
+        caller.deadline = now + RING_SECONDS
+        recipient.send("ringringmf")
+        for peer, other in ((caller,recipient),(recipient,caller)):
+            peer.send(f"card|{peer.call_id}|{other.name}|{other.avatar}")
+        self.broadcast()
+
+    def answer(self, peer, op, call_id):
+        other = self.online.get(peer.target)
+        caller, recipient = (peer, other) if op == "confirm" else (other, peer)
+        states = ("confirming", "waiting") if op == "confirm" else ("outgoing", "incoming")
+        if (not other or not call_id or peer.call_id != call_id or other.call_id != call_id
+                or other.target != peer.name or (caller.state, recipient.state) != states):
+            peer.send("notice|Expired call")
+            return
+        now = asyncio.get_running_loop().time()
+        if now >= caller.deadline or not self.allows_call(caller, recipient):
+            self.leave(caller, "Unavailable")
+        elif op == "decline":
+            self.leave(recipient, "Declined")
+        elif op == "accept":
+            caller.state, recipient.state = "confirming", "waiting"
+            caller.deadline = now + CONFIRM_SECONDS
+            caller.send(f"reply|{call_id}|accepted")
+        else:
+            caller.state = recipient.state = "direct"
+            caller.deadline = 0
+            caller.frames.clear()
+            recipient.frames.clear()
+        self.broadcast()
+
+    def leave(self, p, reason="Cancelled"):
         if (p.state == "room" and self.rooms[p.target].owner == p.code
                 and self.rooms[p.target].mode == "friends"):
             self.delete_room(p.target)
-        if p.state in ("incoming", "outgoing", "direct"):
-            self.online[p.target].reset()
+        if p.state in ("incoming", "outgoing", "confirming", "waiting", "direct"):
+            other = self.online[p.target]
+            if p.state != "direct":
+                other.send(f"reply|{p.call_id}|{reason}")
+            other.reset()
         p.reset()
 
     def delete_room(self, name):
@@ -280,22 +351,43 @@ class Relay:
                     db.execute("INSERT OR REPLACE INTO gains VALUES(?,?,?)", (p.code,q.code,int(raw)))
             self.mix_settings(p, list(self.online.values()))
             return
+        if op == "avatar" and p.calls_v2:
+            if re.fullmatch(r"(s[0-9a-f]{384}|p[0-9a-f]{256})", arg):
+                p.avatar = arg
+            return
+        if op == "privacy" and p.calls_v2:
+            if not p.code or arg not in ("everyone", "friends"):
+                p.send("notice|No profile")
+                return
+            p.friends_only = arg == "friends"
+            with self.directory.db as db:
+                db.execute("INSERT OR REPLACE INTO call_preferences VALUES(?,?)", (p.code,p.friends_only))
+            p.send("calls|2|" + arg)
+            if p.state in ("incoming","waiting") and not self.allows_call(self.online[p.target],p):
+                self.leave(p,"Unavailable")
+                self.broadcast()
+            return
+        if op in ("accept","decline","confirm"):
+            self.answer(p,op,arg)
+            return
+        if op == "call":
+            target = self.online.get(arg)
+            if not target and re.fullmatch(r"[a-zA-Z0-9_]{1,16}",arg):
+                matches = [q for q in self.online.values() if q.name.lower() == arg.lower()]
+                target = matches[0] if len(matches)==1 else None
+            self.start_call(p,target)
+            return
         if op == "dial":
             code, _, name = arg.partition(" ")
             target = self.directory.sessions.get(code)
             if not target or target.name != name:
                 p.send("error|Unavailable")
                 return
-            op, arg = "call", name
+            self.start_call(p,target)
+            return
         other = self.online.get(arg)
         if op == "leave":
             self.leave(p)
-        elif op == "accept" and p.state == "incoming" and p.target == arg:
-            p.state = other.state = "direct"
-        elif op == "call" and p.state == "idle" and other and other != p and other.state == "idle":
-            p.state, p.target = "outgoing", arg
-            other.state, other.target = "incoming", p.name
-            p.deadline = asyncio.get_running_loop().time() + 30
         elif op == "create" and p.state == "idle":
             mode, _, name = arg.partition(" ")
             if not p.code or not self.valid_mode(p, mode):
@@ -375,8 +467,9 @@ class Relay:
         while True:
             groups = {}
             for p in self.online.values():
-                if p.state == "outgoing" and p.deadline <= loop.time():
-                    self.leave(p)
+                if p.state in ("outgoing","confirming") and p.deadline <= loop.time():
+                    p.send("notice|Timed out")
+                    self.leave(p, "Timed out")
                     self.broadcast()
                 if p.state in ("direct", "room"):
                     key = (p.state, p.target if p.state == "room" else min(p.name, p.target))
@@ -429,6 +522,9 @@ class Relay:
             if not self.directory.attach(p, identity):
                 await ws.close(code=1008, message=b"Identity already connected")
                 return ws
+        p.calls_v2 = req.headers.get("X-Blocktime-Calls") == "2"
+        if p.calls_v2:
+            p.send("calls|2|" + ("friends" if p.friends_only else "everyone"))
         self.online[name] = p
         writer = asyncio.create_task(p.writer())
         self.broadcast()

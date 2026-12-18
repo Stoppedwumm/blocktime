@@ -18,12 +18,14 @@ class Calls(unittest.IsolatedAsyncioTestCase):
 
     async def login(self, name):
         return await self.client.ws_connect("/ws", headers={
-            "X-Player": name, "Authorization": "Bearer " + USERS[name]})
+            "X-Player": name, "Authorization": "Bearer " + USERS[name], "X-Blocktime-Calls":"2"})
 
     async def state(self, ws, prefix):
         async with asyncio.timeout(2):
-            while not (await ws.receive_str()).startswith(prefix):
-                pass
+            while True:
+                data = await ws.receive_str()
+                if data.startswith(prefix):
+                    return data
 
     async def test_access(self):
         for login in (self.login("A"), self.client.ws_connect("/ws")):
@@ -32,12 +34,23 @@ class Calls(unittest.IsolatedAsyncioTestCase):
 
     async def test_direct(self):
         await self.a.send_str("call B")
+        await self.state(self.b, "ringringmf")
+        nonce = (await self.state(self.b, "card|")).split("|")[1]
         await self.state(self.b, "incoming|A|")
         await self.a.send_bytes(FRAME)
         await asyncio.sleep(.06)
         await self.c.send_str("call B")
         await self.state(self.c, "error|")
-        await self.b.send_str("accept A")
+        await self.b.send_str("accept "+nonce)
+        await self.state(self.a, "reply|"+nonce+"|accepted")
+        await self.state(self.a, "confirming|B|")
+        await self.state(self.b, "waiting|A|")
+        await self.b.send_str("confirm "+nonce)
+        await self.state(self.b, "notice|Expired")
+        await self.a.send_bytes(FRAME)
+        await self.b.send_bytes(FRAME)
+        await asyncio.sleep(.06)
+        await self.a.send_str("confirm "+nonce)
         await self.state(self.b, "direct|A|")
         await self.state(self.a, "direct|B|")
         with self.assertRaises(TimeoutError):
@@ -80,14 +93,22 @@ class PublicCalls(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", PUBLIC_MODE="true", FRIENDS_DB=":memory:", USERS_FILE="/missing/users.json"):
             app = configured_app()
         async with TestClient(TestServer(app)) as client:
-            alice = await client.ws_connect("/ws", headers={"X-Player": "Alice"})
-            bob = await client.ws_connect("/ws", headers={"X-Player": "Bob"})
+            alice = await client.ws_connect("/ws", headers={"X-Player": "Alice","X-Blocktime-Calls":"2"})
+            bob = await client.ws_connect("/ws", headers={"X-Player": "Bob","X-Blocktime-Calls":"2"})
+            self.assertEqual(await alice.receive_str(),"calls|2|everyone")
+            self.assertEqual(await bob.receive_str(),"calls|2|everyone")
             self.assertTrue((await alice.receive_str()).startswith("idle||"))
             self.assertIn("|Bob|", await alice.receive_str())
             self.assertIn("|Alice|", await bob.receive_str())
-            await alice.send_str("call Bob")
+            await alice.send_str("call bob")
+            self.assertEqual(await bob.receive_str(),"ringringmf")
+            nonce=(await bob.receive_str()).split("|")[1]
             self.assertTrue((await bob.receive_str()).startswith("incoming|Alice|"))
-            await bob.send_str("accept Alice")
+            await bob.send_str("accept "+nonce)
+            self.assertTrue((await bob.receive_str()).startswith("waiting|Alice|"))
+            while not (await alice.receive_str()).startswith("confirming|"):
+                pass
+            await alice.send_str("confirm "+nonce)
             self.assertTrue((await bob.receive_str()).startswith("direct|Alice|"))
             await alice.send_bytes(FRAME)
             self.assertEqual(await bob.receive_bytes(timeout=1), FRAME)
@@ -110,7 +131,7 @@ class PublicCalls(unittest.IsolatedAsyncioTestCase):
 
 class FriendTests(unittest.IsolatedAsyncioTestCase):
     async def login(self, client, name, key, path="/ws"):
-        ws = await client.ws_connect(path, headers={"X-Player": name, "X-Blocktime-Key": key*64})
+        ws = await client.ws_connect(path, headers={"X-Player": name, "X-Blocktime-Key": key*64,"X-Blocktime-Calls":"2"})
         return ws, await self.read(ws, "social")
 
     async def read(self, ws, prefix):
@@ -171,3 +192,74 @@ class FriendTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((await self.read(b, "social"))[3], "")
             await a.send_str("request " + alice[1])
             self.assertEqual((await self.read(a, "notice"))[1], "Invalid code")
+
+    async def test_privacy_and_confirmation(self):
+        async with TestClient(TestServer(application(public=True))) as client:
+            a, alice = await self.login(client,"Alice","a")
+            b, bob = await self.login(client,"Bob","b")
+            await b.send_str("privacy friends")
+            self.assertEqual((await self.read(b,"calls"))[2],"friends")
+            await b.close()
+            b = await client.ws_connect("/ws",headers={"X-Player":"Bob","X-Blocktime-Key":"b"*64,"X-Blocktime-Calls":"2"})
+            self.assertEqual(await b.receive_str(),"calls|2|friends")
+            for cmd in ("call Bob","dial "+bob[1]+" Bob"):
+                await a.send_str(cmd)
+                await self.read(a,"error")
+            await a.send_str("request "+bob[1])
+            await self.read(a,"notice")
+            await a.send_str("call Bob")
+            await self.read(a,"error")
+            await b.send_str("approve "+alice[1])
+            await self.read(b,"notice")
+            await a.send_str("avatar p"+"f"*256)
+            await a.send_str("call Bob")
+            await self.read(b,"ringringmf")
+            card=await self.read(b,"card")
+            self.assertEqual(card[2:],["Alice","p"+"f"*256])
+            await b.send_str("accept wrong")
+            await self.read(b,"notice")
+            await b.send_str("accept "+card[1])
+            await self.read(a,"confirming")
+            await a.send_str("confirm wrong")
+            await self.read(a,"notice")
+            await b.send_str("remove "+alice[1])
+            await self.read(b,"notice")
+            await a.send_str("confirm "+card[1])
+            await self.read(a,"idle")
+            await self.read(b,"idle")
+
+    async def test_decline_and_disconnect(self):
+        async with TestClient(TestServer(application(public=True))) as client:
+            a,_=await self.login(client,"A","a")
+            b,_=await self.login(client,"B","b")
+            await a.send_str("call B")
+            nonce=(await self.read(b,"card"))[1]
+            await b.send_str("decline "+nonce)
+            self.assertEqual((await self.read(a,"reply"))[2],"Declined")
+            await self.read(a,"idle")
+            await b.send_str("call A")
+            nonce=(await self.read(a,"card"))[1]
+            await a.send_str("accept "+nonce)
+            await self.read(b,"confirming")
+            await b.close()
+            await self.read(a,"idle")
+
+    async def test_unanswered_and_unconfirmed_timeout(self):
+        from unittest.mock import patch
+        async with TestClient(TestServer(application(public=True))) as client:
+            a,_=await self.login(client,"A","a")
+            b,_=await self.login(client,"B","b")
+            with patch("server.RING_SECONDS",0.15):
+                await a.send_str("call B")
+                await self.read(b,"incoming")
+                self.assertEqual((await self.read(a,"notice"))[1],"Timed out")
+                await self.read(b,"idle")
+            with patch("server.CONFIRM_SECONDS",0.15):
+                await b.send_str("call A")
+                nonce=(await self.read(a,"card"))[1]
+                await a.send_str("accept "+nonce)
+                await self.read(b,"confirming")
+                self.assertEqual((await self.read(b,"notice"))[1],"Timed out")
+                await self.read(a,"idle")
+                await b.send_str("confirm "+nonce)
+                self.assertEqual((await self.read(b,"notice"))[1],"Expired call")

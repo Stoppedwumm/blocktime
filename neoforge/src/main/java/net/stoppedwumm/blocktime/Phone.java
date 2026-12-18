@@ -25,7 +25,8 @@ public final class Phone {
     private CameraType previous;
     private final KeyMapping[] keys = new KeyMapping[6];
     private long retry;
-    private boolean visible;
+    private boolean visible, raisedForCall;
+    private final Calls calls=new Calls();
     private String page = "Home", last = "offline";
     private int index;
     private Link link;
@@ -106,6 +107,8 @@ public final class Phone {
         var p = instance;
         String confirm = p.keys[5].getTranslatedKeyMessage().getString();
         if (Minecraft.getInstance().screen instanceof PhoneTextBox box) box.draw(display,p.link);
+        else if (p.page.equals("Calls")) p.calls.draw(display,p.link,confirm);
+        else if (p.page.equals("Call") && !p.live()) p.calls.ringing(display,p.link,p.link.state,p.index,confirm);
         else if (p.page.equals("Messages")) p.messages.draw(display,p.link,confirm);
         else if (p.isMedia()) p.media.draw(display,p.link,confirm);
         else if (p.page.equals("Gallery")) p.gallery.draw(display,p.link,confirm);
@@ -159,6 +162,8 @@ public final class Phone {
             link=null;
         }
         if (!playing) {
+            calls.close();
+            raisedForCall=false;
             messageConnection=null;
             media.close();
             hide(mc);
@@ -172,6 +177,7 @@ public final class Phone {
         }
         if (playing) {
             connectMessages(mc);
+            calls.tick(link,mc.gameDirectory.toPath().resolve("config"),mc.player.getUUID());
             if (visible && isMedia()) media.tick(uri -> net.minecraft.util.Util.getPlatform().openUri(uri));
             if (visible && page.equals("Arcade") && mc.screen == null) arcade.tick();
             String[] s = link.state;
@@ -185,6 +191,13 @@ public final class Phone {
                     keys[0].getTranslatedKeyMessage().getString()+"  "+s[1]+" / "+status),false);
             }
             if (!last.equals(s[0])) {
+                if (s[0].equals("incoming") && !visible) {
+                    visible=true;
+                    raisedForCall=true;
+                } else if (!busy(s) && raisedForCall) {
+                    visible=false;
+                    raisedForCall=false;
+                }
                 if (busy(s) || page.equals("Call")) {
                     exitCamera(mc);
                     open(busy(s) ? "Call" : "Home");
@@ -196,6 +209,8 @@ public final class Phone {
         for (int i = 0; i < keys.length; i++) while (keys[i].consumeClick()) {
             if (!playing || mc.screen != null) continue;
             if (i == 0) {
+                raisedForCall=false;
+                calls.silence();
                 if (visible) hide(mc);
                 else { visible = true; open(busy(link.state) ? "Call" : "Home"); }
             } else if (visible) navigate(mc, i);
@@ -222,6 +237,7 @@ public final class Phone {
         if (page.equals("Recipes")) recipes.close();
         page=p;
         index=0;
+        if (p.equals("Calls")) calls.open();
         if (p.equals("Groups")) rooms.open("Rooms");
         if (p.equals("Call")) rooms.open("Live");
         if (p.equals("Arcade")) arcade.menu();
@@ -229,11 +245,11 @@ public final class Phone {
 
     private String[] rows(String[] s) {
         return switch (page) {
-            case "Calls" -> s[2].isEmpty() ? new String[]{"No contacts"} : s[2].split(",");
             case "Camera" -> new String[]{"Take photo", "Flip lens", "Home"};
             case "Call" -> switch (s[0]) {
                 case "incoming" -> new String[]{"Answer", "Decline"};
-                case "outgoing" -> new String[]{"Cancel"};
+                case "outgoing","waiting" -> new String[]{"Cancel"};
+                case "confirming" -> new String[]{"Confirm","Cancel"};
                 default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
             };
             default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade","Gallery","Recipes","Calc","YouTube","Music","Messages"};
@@ -243,6 +259,10 @@ public final class Phone {
     private void navigate(Minecraft mc, int key) {
         String[] s = link.state;
         if (busy(s) != page.equals("Call") || !last.equals(s[0])) return;
+        if (page.equals("Calls")) {
+            if (calls.press(key,link)) open("Home");
+            return;
+        }
         if (page.equals("Messages")) {
             if (messages.press(key,command -> {
                 if (mc.getConnection()!=null && mc.getConnection()==messageConnection)
@@ -318,10 +338,13 @@ public final class Phone {
                 }
                 else exitCamera(mc);
             }
-            case "Calls" -> { if (!s[2].isEmpty()) link.command("call " + choice); }
             case "Call" -> {
+                if (!calls.ready()) return;
+                calls.silence();
                 switch (choice) {
-                    case "Answer" -> link.command("accept " + s[1]);
+                    case "Answer" -> link.command("accept");
+                    case "Decline" -> link.command("decline");
+                    case "Confirm" -> link.command("confirm");
                     case "Mute", "Unmute" -> link.muted = !link.muted;
                     default -> link.command("leave");
                 }

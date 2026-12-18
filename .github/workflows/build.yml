@@ -26,6 +26,8 @@ jobs:
           joml=$(find "$HOME/.gradle/caches/modules-2/files-2.1/org.joml/joml" -name 'joml-*.jar' ! -name '*sources*' | sort -V | tail -1)
           export CLASSPATH="build/media-tests:build/classes/java/main:$gson:$joml"
           javac -proc:none -d build/media-tests tests/messages/*.java
+          javac -proc:none -d build/media-tests tests/calls/CallsTest.java
+          java -ea net.stoppedwumm.blocktime.CallsTest
           java -ea net.stoppedwumm.blocktime.InboxTest
           java -ea net.stoppedwumm.blocktime.PresenceTest
           javac -proc:none -d build/media-tests tests/media/PairFixture.java

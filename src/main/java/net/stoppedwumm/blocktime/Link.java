@@ -75,6 +75,14 @@ final class Link implements WebSocket.Listener {
     volatile boolean muted, closed;
     private volatile int generation;
     private String consent = "";
+    volatile boolean callsV2, friendsOnly;
+    volatile String callId="", picture="";
+    private String cardName="";
+    private boolean ringing, accepted;
+
+    synchronized void publish(String portrait) {
+        if (callsV2 && !closed && socket!=null) send("avatar "+portrait,null);
+    }
 
     static URI endpoint(String value) {
         URI uri = URI.create(value.trim().replaceFirst("(?i)^https://", "wss://"));
@@ -116,7 +124,7 @@ final class Link implements WebSocket.Listener {
                 Files.writeString(key, HexFormat.of().formatHex(secret), StandardOpenOption.CREATE_NEW);
             }
             var builder = HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8))
-                .header("X-Blocktime-Rooms","1").header("X-Player", name).header("X-Blocktime-Key", Files.readString(key).trim());
+                .header("X-Blocktime-Calls","2").header("X-Blocktime-Rooms","1").header("X-Player", name).header("X-Blocktime-Key", Files.readString(key).trim());
             if (sameServer) builder.header("X-Blocktime-Server",server);
             if (!token.isEmpty()) builder.header("Authorization", "Bearer " + token);
             builder.buildAsync(uri, this).exceptionally(e -> {
@@ -148,9 +156,16 @@ final class Link implements WebSocket.Listener {
         if (closed || socket == null) return;
         notice = "";
         if (cmd.equals("leave")) stop();
-        else if (cmd.startsWith("dial ")) consent = "direct|" + cmd.substring(cmd.lastIndexOf(' ') + 1);
-        else if (cmd.startsWith("call ") || cmd.startsWith("accept "))
-            consent = "direct|" + cmd.substring(cmd.indexOf(' ') + 1);
+        else if (cmd.startsWith("dial ") || cmd.startsWith("call ")) {
+            if (!callsV2) { notice="Update relay"; return; }
+            consent="";
+        } else if (cmd.equals("accept") || cmd.equals("confirm") || cmd.equals("decline")) {
+            boolean confirm=cmd.equals("confirm");
+            if (callId.isEmpty() || !(confirm ? state[0].equals("confirming") && accepted :
+                    state[0].equals("incoming") && ringing) || !state[1].equals(cardName)) return;
+            if (!cmd.equals("decline")) consent="direct|"+cardName+"|"+callId;
+            cmd+=" "+callId;
+        }
         else if (cmd.startsWith("join ") || cmd.startsWith("create ")) {
             String[] parts=cmd.split(" ",3);
             consent = "room|" + parts[parts.length-1];
@@ -174,14 +189,37 @@ final class Link implements WebSocket.Listener {
         if (last) {
             String[] next = text.toString().split("\\|", -1);
             text.setLength(0);
-            if (next.length == 5 && next[0].equals("social")) book = Contacts.Book.parse(next);
+            if (next.length==3 && next[0].equals("calls") && next[1].equals("2")) {
+                friendsOnly=next[2].equals("friends");
+                callsV2=true;
+            } else if (callsV2 && next.length==1 && next[0].equals("ringringmf")) {
+                ringing=true;
+            } else if (callsV2 && next.length==4 && next[0].equals("card")) {
+                if (!next[1].matches("[0-9a-f]{24}") || !Messages.valid(next[2])) { close(); return null; }
+                callId=next[1];
+                cardName=next[2];
+                picture=Portrait.valid(next[3]) ? next[3] : "";
+                accepted=false;
+            } else if (next.length==3 && next[0].equals("reply") && callId.equals(next[1])) {
+                accepted=next[2].equals("accepted");
+                if (!accepted) notice=next[2];
+            } else if (next.length == 5 && next[0].equals("social")) book = Contacts.Book.parse(next);
             else if (next.length == 2 && next[0].equals("notice")) notice = next[1];
             else if (next.length == 4 && "mix".equals(next[0])) mix=next;
             else if ("error".equals(next[0])) { notice = next.length>1 ? next[1] : "Unavailable"; consent = ""; }
             else if (next.length == 4) {
+                if (next[0].equals("incoming") && (!callsV2 || !ringing || !next[1].equals(cardName))) {
+                    send("leave",null);
+                    notice="Update relay";
+                    ws.request(1);
+                    return null;
+                }
                 boolean changed = !next[0].equals(state[0]) || !next[1].equals(state[1]);
                 if (changed && (next[0].equals("direct") || next[0].equals("room"))) {
-                    if (!consent.equals(next[0] + "|" + next[1])) { close(); return null; }
+                    boolean direct=next[0].equals("direct");
+                    String required=next[0]+"|"+next[1]+(direct ? "|"+callId : "");
+                    if (!consent.equals(required) || (direct && !(state[0].equals("waiting") ||
+                            state[0].equals("confirming")))) { close(); return null; }
                     consent = "";
                     muted = false;
                     playback.clear();
@@ -237,7 +275,13 @@ final class Link implements WebSocket.Listener {
         }
     }
 
-    private void stop() { mix = new String[]{"mix","","",""}; generation++; consent = ""; playback.clear(); }
+    private void stop() {
+        mix = new String[]{"mix","","",""};
+        generation++;
+        consent=callId=cardName=picture="";
+        ringing=accepted=false;
+        playback.clear();
+    }
     synchronized void close() {
         closed = true;
         book = null;

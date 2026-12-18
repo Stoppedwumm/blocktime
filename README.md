@@ -9,8 +9,7 @@ person. The illuminated screen, buttons, frame and rear cameras move with
 the model. The real offhand item stays equipped and usable. B restores its
 usual appearance. On servers without the optional add-on, the phone stays local.
 
-The front lens shows your avatar reaching toward the camera. With the phone put
-away, incoming calls and microphone status appear in the action bar.
+The front lens shows your avatar reaching toward the camera. Incoming calls raise the phone automatically. Press B to silence and hide it. Call status stays in the action bar.
 
 ## Install
 
@@ -18,8 +17,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.6.0.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.6.0.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.7.0.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.7.0.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -28,7 +27,7 @@ older installation, set the URL in NeoForge settings or edit
 `https://blovoip.stoppedwumm.net/` also works.
 
 Both clients use the same `config/blocktime.properties` settings and can
-call each other on the same public or private BLOVOIP node. Upgrade the relay and both clients to 1.3.0 for custom rooms, invitations and per-player volume.
+call each other on the same public or private BLOVOIP node. Direct calls require both clients and the BLOVOIP relay to be updated to 1.7.0. The optional Minecraft server add-on stays at 1.6.0.
 
 ### Optional phone sharing on dedicated servers
 
@@ -401,12 +400,50 @@ For local testing use ws://127.0.0.1:8080/ws. Remote connections require WSS.
 
 ## Calls
 
-Calls lists available players across all Minecraft servers using this relay.
-Select a name to ring them for up to 30 seconds. They open the phone and
-choose Answer or Decline. Groups lists the rooms you can access and their
-occupancy. Choose Mute, Volume or Hang up during a call.
-Hiding the phone keeps the call active with a status indicator. Leaving the
-world or losing the connection ends it. There is no automatic call resumption.
+Open **Calls → Call username**, type the player's current BLOVOIP username
+and press Enter. You can also choose **Online users** or call an accepted
+friend from Friends. Players can be on different Minecraft servers if they
+use the same BLOVOIP node. Public usernames can change or be impersonated.
+Use trusted friend codes when identity matters.
+
+The last Calls menu row shows who can ring you. Select **Everyone** to
+switch to **Friends only**, or select it again to reverse the setting.
+The relay remembers this per profile, including after reconnects. Only
+accepted friendships qualify. The same check applies to username, directory
+and friend-code calls. Everyone is the default.
+
+### Answering and connecting
+
+1. The server checks both endpoints, call availability, a three-second
+   caller cooldown and the recipient's privacy setting.
+2. On approval it sends `ringringmf` to the recipient and exchanges caller
+   cards. The recipient has 30 seconds to answer or decline.
+3. Answer puts the recipient on hold. The caller sees **Call answered** and
+   has 15 seconds to choose **Confirm** or **Cancel**.
+4. Only after a valid confirmation does the server connect voice. Until then
+   clients keep microphones closed and the server drops audio. Each attempt
+   has a new call ID. Decline, cancellation, timeout or disconnect ends it.
+
+Use the arrows to select an action and Alt or Option to activate it. B hides
+the phone without hanging up. During a live call, choose Mute, Volume or
+Hang up. Leaving the world or losing the connection ends the call.
+
+### Caller pictures and sounds
+
+- **Calls → My profile** lets you choose your Minecraft skin face including
+  its hat layer or a 16×16 pixel drawing. Select **Edit pixel art** to draw
+  with the arrows and confirm key. Move below the canvas to pick one of
+  16 colors. The last row has Undo, Save and Cancel. Save activates the art.
+  Switching back to your skin preserves the saved drawing.
+- **Calls → Ringtones** offers Bell, Aurora, Arcade, Harp and Silent.
+  Move to preview a sound and confirm to save. Minecraft's master volume
+  applies. Silent also disables outgoing ringback.
+- Preferences and artwork are stored in the instance's
+  `config/blocktime-phone-<UUID>.properties`. The client sends the selected
+  8×8 RGB face or 16×16 palette image to the voice relay, which keeps it in
+  memory for the session and shares it with the other party when ringing
+  begins. Only an initial appears when no picture is available. The optional
+  Minecraft server add-on does not receive profile images.
 
 Use headphones and allow Java or your launcher microphone access. Audio uses
 the default Java Sound devices at 16 kHz, mono, signed 16-bit PCM, 20 ms per
