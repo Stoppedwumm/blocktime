@@ -19,7 +19,16 @@ function send(message) {
     }
     socket.send(message)
 }
-function stopAudio() {
+function meter(id, buffer) {
+    const pcm = new DataView(buffer)
+    let peak = 0
+    for (let i = 0; i < pcm.byteLength; i += 2) peak = Math.max(peak, Math.abs(pcm.getInt16(i, true)))
+    $(id).value = Math.max($(id).value, Math.sqrt(peak / 32768))
+}
+setInterval(() => {
+    for (const id of ['tx','rx']) $(id).value *= .5
+}, 120)
+function releaseDevices() {
     clearInterval(ring)
     stream?.getTracks().forEach(track => track.stop())
     source?.disconnect()
@@ -27,16 +36,29 @@ function stopAudio() {
     voice?.port.postMessage(null)
     voice?.port.close()
     stream = voice = source = null
+    $('tx').value = $('rx').value = 0
+}
+function stopAudio() {
+    releaseDevices()
+    show('audioStatus', false)
     text('timer', '')
     text('members', '')
 }
 async function startAudio() {
+    releaseDevices()
+    show('audioStatus', true)
+    text('audioMessage', 'Waiting for microphone…')
     const node = voice = new AudioWorkletNode(ctx, 'voice', {outputChannelCount:[1]})
+    node.onprocessorerror = () => {
+        if (voice === node) text('audioMessage', 'Audio stopped. Restart audio to reconnect.')
+    }
     node.connect(ctx.destination)
-    muted = false
-    text('mute', 'Mute')
+    text('mute', muted ? 'Unmute' : 'Mute')
     node.port.onmessage = ({data}) => {
-        if (voice === node && !muted && socket.bufferedAmount < 6400) send(data)
+        if (voice === node && !muted && socket.bufferedAmount < 6400) {
+            meter('tx', data)
+            send(data)
+        }
     }
     try {
         const mic = await navigator.mediaDevices.getUserMedia({audio:{
@@ -44,15 +66,27 @@ async function startAudio() {
         }})
         if (voice !== node) return mic.getTracks().forEach(t => t.stop())
         stream = mic
-        stream.getTracks().forEach(t => t.enabled = !muted)
+        for (const track of mic.getTracks()) {
+            track.enabled = !muted
+            track.onended = () => {
+                if (voice === node) text('audioMessage', 'Microphone disconnected. Restart audio.')
+            }
+        }
         source = ctx.createMediaStreamSource(stream)
         source.connect(node)
-    } catch {
-        if (voice === node) {
-            notice('Listen only. Allow microphone access and rejoin to speak.')
-            show('mute', false)
-        }
+        text('audioMessage', ctx.state === 'running' ? '' : 'Audio paused. Press Restart audio.')
+    } catch (error) {
+        if (voice !== node) return
+        stream?.getTracks().forEach(t => t.stop())
+        const reason = error.name === 'NotAllowedError' ? 'Allow microphone access' :
+            error.name === 'NotFoundError' ? 'Connect a microphone' : 'Check your input device (' + error.name + ')'
+        text('audioMessage', 'Listen only. ' + reason + ' and restart audio.')
     }
+}
+$('retry').onclick = () => {
+    if (!active()) return
+    ctx.resume().catch(() => text('audioMessage', 'Check your browser’s sound permissions.'))
+    startAudio()
 }
 function chime() {
     const tone = ctx.createOscillator(), gain = ctx.createGain()
@@ -81,7 +115,10 @@ const phases = new Map(Object.entries({
 }))
 function receive({data}) {
     if (typeof data !== 'string') {
-        if (voice && data.byteLength === 640) voice.port.postMessage(data, [data])
+        if (voice && data.byteLength === 640) {
+            meter('rx', data)
+            voice.port.postMessage(data, [data])
+        }
         return
     }
     const [op, arg, a, b] = data.split('|')
@@ -143,6 +180,7 @@ function receive({data}) {
             ring = setInterval(chime, 1900)
         }
         if (active()) {
+            muted = false
             startAudio()
             updateTime()
         }
@@ -168,9 +206,12 @@ $('signin').onsubmit = async event => {
     $('connect').disabled = true
     notice('Connecting…')
     try {
-        ctx = new AudioContext({sampleRate:16000})
+        ctx = new AudioContext()
+        ctx.onstatechange = () => {
+            if (active() && ctx.state !== 'running') text('audioMessage', 'Audio paused. Press Restart audio.')
+        }
         await ctx.resume()
-        await ctx.audioWorklet.addModule('/audio.js')
+        await ctx.audioWorklet.addModule('/audio.js?v=181')
         let key = localStorage.getItem('blovoip-key')
         if (!/^[a-f0-9]{64}$/.test(key)) {
             key = Array.from(crypto.getRandomValues(new Uint8Array(32)), x => x.toString(16).padStart(2,'0')).join('')

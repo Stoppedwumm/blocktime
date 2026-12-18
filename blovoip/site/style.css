@@ -51,3 +51,8 @@ header{height:65px}main{margin:22px auto}
 .bar{font-size:13px;flex-wrap:wrap}.bar button{padding:7px 10px}
 footer{font-size:12px}#lobby>div+div{border-top:1px solid #ddd}
 }
+#audioStatus{margin:0 auto 20px}
+#audioStatus label{display:inline-block;margin:0 6px}
+meter{width:80px;vertical-align:middle}
+#audioMessage{font-size:14px;margin:8px 0}
+#retry{font-size:14px;padding:8px 14px}

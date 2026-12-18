@@ -17,8 +17,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.8.0.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.8.0.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.8.1.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.8.1.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -326,6 +326,18 @@ The recipient answers. The caller’s client automatically acknowledges the answ
 Allow microphone access when prompted. Use **Friends and privacy** to
 exchange codes or restrict incoming calls. The browser has no Minecraft
 server identity, so server-only rooms stay hidden.
+
+The browser uses the device sample rate and converts to and from 16 kHz.
+During a call, **Mic** shows outgoing signal and **Incoming** shows audio
+arriving from the relay. If Mic stays flat when you speak, check microphone
+permission and the selected input. If Incoming moves but you hear nothing,
+check tab muting and the system output. Use **Restart audio** after changing
+devices or permissions. It keeps your call and remaining time intact.
+
+The Minecraft client handles capture and playback independently. If one
+device fails, the call stays connected and the phone identifies the failed
+direction. Check Java microphone permission, call volume and the system
+default devices, then rejoin. A playback failure does not mute your mic.
 
 | Session | Time available |
 | --- | --- |

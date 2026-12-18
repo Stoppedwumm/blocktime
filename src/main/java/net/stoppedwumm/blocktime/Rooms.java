@@ -79,6 +79,9 @@ final class Rooms {
                 }
                 choices.add(new Row("Hang up","leave"));
                 footer=current==null ? "Direct call" : current.access()+" / "+current.count;
+                if(l.inputFailed && l.outputFailed) footer="Audio unavailable";
+                else if(l.inputFailed) footer="Mic unavailable";
+                else if(l.outputFailed) footer="No playback";
             }
             case "Manage" -> {
                 choices.add(new Row("Change access","Access"));

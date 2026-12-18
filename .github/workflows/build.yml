@@ -34,6 +34,8 @@ jobs:
           java -ea net.stoppedwumm.blocktime.PresenceTest
           javac -proc:none -d build/media-tests tests/media/PairFixture.java
           node tests/media/pair.cjs
+          node --check blovoip/site/app.js
+          node tests/audio/worklet.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: Blocktime-Media-Link

@@ -14,7 +14,7 @@ final class Link implements WebSocket.Listener {
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private final StringBuilder text = new StringBuilder();
     private final ByteBuffer packet = ByteBuffer.allocate(640);
-    private final BlockingQueue<byte[]> playback = new ArrayBlockingQueue<>(5);
+    private volatile BlockingQueue<byte[]> playback = new ArrayBlockingQueue<>(5);
     private volatile WebSocket socket;
     volatile String[] state = {"offline", "", "", ""};
     volatile Contacts.Book book;
@@ -74,6 +74,10 @@ final class Link implements WebSocket.Listener {
     volatile String notice = "";
     volatile boolean muted, closed;
     private volatile int generation;
+    private SourceDataLine output;
+    private TargetDataLine input;
+    volatile boolean inputFailed, outputFailed;
+
     private String consent = "";
     volatile boolean callsV2, friendsOnly;
     volatile String callId="", picture="";
@@ -224,9 +228,12 @@ final class Link implements WebSocket.Listener {
                             state[0].equals("confirming")))) { close(); return null; }
                     consent = "";
                     muted = false;
-                    playback.clear();
+                    var queue=new ArrayBlockingQueue<byte[]>(5);
+                    playback=queue;
                     int session = ++generation;
-                    Thread.startVirtualThread(() -> sound(session));
+                    inputFailed=outputFailed=false;
+                    Thread.ofPlatform().daemon().name("Blocktime playback").start(() -> play(session,queue));
+                    Thread.ofPlatform().daemon().name("Blocktime capture").start(() -> capture(session));
                 } else if (changed && next[0].equals("idle")) stop();
                 if (changed && next[0].equals("confirming")) {
                     // Acknowledge only our still-pending attempt, once per call.
@@ -258,34 +265,53 @@ final class Link implements WebSocket.Listener {
         return null;
     }
 
-    private void sound(int session) {
-        AudioFormat format = new AudioFormat(16000, 16, 1, true, false);
-        try (SourceDataLine out = AudioSystem.getSourceDataLine(format);
-             TargetDataLine in = AudioSystem.getTargetDataLine(format)) {
-            out.open(format, 3200);
-            in.open(format, 3200);
-            if (session != generation) return;
+    // Keep device I/O independent. Some drivers only report available bytes after
+    // the first blocking read or write, and mic permission can take several seconds.
+    private static final AudioFormat PCM = new AudioFormat(16000,16,1,true,false);
+
+    private void play(int session, BlockingQueue<byte[]> queue) {
+        try (SourceDataLine out=AudioSystem.getSourceDataLine(PCM)) {
+            out.open(PCM,3200);
+            synchronized (this) {
+                if (session!=generation) return;
+                output=out;
+            }
             out.start();
-            in.start();
-            while (session == generation) {
-                if (in.available() >= 640) {
-                    byte[] frame = new byte[640];
-                    if (in.read(frame, 0, 640) == 640) synchronized (this) {
-                        if (session == generation && !muted) { amplify(frame,mic); send(null, frame); }
-                    }
-                }
-                if (out.available() >= 640) {
-                    byte[] frame = playback.poll();
-                    if (frame != null) { amplify(frame,playbackGain); out.write(frame, 0, 640); }
-                }
-                Thread.sleep(2);
+            while (session==generation) {
+                byte[] frame=queue.poll(50,TimeUnit.MILLISECONDS);
+                if (frame==null || session!=generation) continue;
+                amplify(frame,playbackGain);
+                out.write(frame,0,frame.length);
             }
         } catch (Exception ex) {
             synchronized (this) {
-                if (session == generation) {
-                    command("leave");
-                    notice = "Audio error";
+                if (session==generation) outputFailed=true;
+            }
+        }
+    }
+
+    private void capture(int session) {
+        try (TargetDataLine in=AudioSystem.getTargetDataLine(PCM)) {
+            in.open(PCM,3200);
+            synchronized (this) {
+                if (session!=generation) return;
+                input=in;
+            }
+            in.start();
+            while (session==generation) {
+                byte[] frame=new byte[640];
+                int read=in.read(frame,0,frame.length);
+                if (read!=frame.length) throw new IOException("Microphone stopped");
+                synchronized (this) {
+                    if (session==generation && !muted) {
+                        amplify(frame,mic);
+                        send(null,frame);
+                    }
                 }
+            }
+        } catch (Exception ex) {
+            synchronized (this) {
+                if (session==generation) inputFailed=true;
             }
         }
     }
@@ -293,6 +319,12 @@ final class Link implements WebSocket.Listener {
     private void stop() {
         mix = new String[]{"mix","","",""};
         generation++;
+        // Closing the lines unblocks a pending read/write without blocking the game.
+        if (input!=null) Thread.startVirtualThread(input::close);
+        if (output!=null) Thread.startVirtualThread(output::close);
+        input=null;
+        output=null;
+        inputFailed=outputFailed=false;
         consent=dialed=callId=cardName=picture="";
         ringing=accepted=false;
         playback.clear();
