@@ -56,3 +56,4 @@ footer{font-size:12px}#lobby>div+div{border-top:1px solid #ddd}
 meter{width:80px;vertical-align:middle}
 #audioMessage{font-size:14px;margin:8px 0}
 #retry{font-size:14px;padding:8px 14px}
+#device{font:inherit;color:inherit;max-width:min(65vw,340px);padding:8px;background:white;border:1px solid #ced7cf;border-radius:8px;margin-bottom:12px}

@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'net.stoppedwumm'
-version = '1.8.1'
+version = '1.8.2'
 java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
 
 neoForge {
@@ -18,7 +18,7 @@ neoForge {
 }
 
 tasks.named('compileJava') {
-    source fileTree('../src/main/java') { include 'net/stoppedwumm/blocktime/Link.java', 'net/stoppedwumm/blocktime/Contacts.java', 'net/stoppedwumm/blocktime/Handset.java', 'net/stoppedwumm/blocktime/PhoneMesh.java', 'net/stoppedwumm/blocktime/Rooms.java', 'net/stoppedwumm/blocktime/Arcade.java', 'net/stoppedwumm/blocktime/Arcade3D.java', 'net/stoppedwumm/blocktime/Calculator.java', 'net/stoppedwumm/blocktime/Gallery.java', 'net/stoppedwumm/blocktime/Recipes.java', 'net/stoppedwumm/blocktime/SelfiePose.java', 'net/stoppedwumm/blocktime/Media.java', 'net/stoppedwumm/blocktime/MediaBridge.java', 'net/stoppedwumm/blocktime/Messages.java', 'net/stoppedwumm/blocktime/Activity.java', 'net/stoppedwumm/blocktime/Presence.java', 'net/stoppedwumm/blocktime/Calls.java', 'net/stoppedwumm/blocktime/Portrait.java' }
+    source fileTree('../src/main/java') { include 'net/stoppedwumm/blocktime/Link.java', 'net/stoppedwumm/blocktime/Microphones.java', 'net/stoppedwumm/blocktime/Contacts.java', 'net/stoppedwumm/blocktime/Handset.java', 'net/stoppedwumm/blocktime/PhoneMesh.java', 'net/stoppedwumm/blocktime/Rooms.java', 'net/stoppedwumm/blocktime/Arcade.java', 'net/stoppedwumm/blocktime/Arcade3D.java', 'net/stoppedwumm/blocktime/Calculator.java', 'net/stoppedwumm/blocktime/Gallery.java', 'net/stoppedwumm/blocktime/Recipes.java', 'net/stoppedwumm/blocktime/SelfiePose.java', 'net/stoppedwumm/blocktime/Media.java', 'net/stoppedwumm/blocktime/MediaBridge.java', 'net/stoppedwumm/blocktime/Messages.java', 'net/stoppedwumm/blocktime/Activity.java', 'net/stoppedwumm/blocktime/Presence.java', 'net/stoppedwumm/blocktime/Calls.java', 'net/stoppedwumm/blocktime/Portrait.java' }
 }
 tasks.named('processResources') {
     from('../src/main/resources') {

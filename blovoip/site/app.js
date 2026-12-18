@@ -44,6 +44,30 @@ function stopAudio() {
     text('timer', '')
     text('members', '')
 }
+let micId = ''
+async function listInputs(node) {
+    if (!node || !navigator.mediaDevices?.enumerateDevices) return
+    try {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        if (voice !== node) return
+        const options = [new Option('System default', '')]
+        for (const device of devices) {
+            if (device.kind !== 'audioinput' || !device.deviceId || device.deviceId === 'default') continue
+            options.push(new Option(device.label || 'Microphone ' + options.length, device.deviceId))
+        }
+        if (!options.some(option => option.value === micId)) options.push(new Option('Saved mic unavailable', micId))
+        $('device').replaceChildren(...options)
+        $('device').value = micId
+    } catch { /* The system default remains available without device enumeration. */ }
+}
+navigator.mediaDevices?.addEventListener?.('devicechange', () => listInputs(voice))
+$('device').onchange = () => {
+    if (!active()) return
+    micId = $('device').value
+    try { localStorage.setItem('blovoip-mic', micId) } catch {}
+    ctx.resume().catch(() => {})
+    startAudio()
+}
 async function startAudio() {
     releaseDevices()
     show('audioStatus', true)
@@ -62,6 +86,7 @@ async function startAudio() {
     }
     try {
         const mic = await navigator.mediaDevices.getUserMedia({audio:{
+            ...(micId ? {deviceId: {exact: micId}} : {}),
             channelCount:1, echoCancellation:true, noiseSuppression:true
         }})
         if (voice !== node) return mic.getTracks().forEach(t => t.stop())
@@ -81,6 +106,8 @@ async function startAudio() {
         const reason = error.name === 'NotAllowedError' ? 'Allow microphone access' :
             error.name === 'NotFoundError' ? 'Connect a microphone' : 'Check your input device (' + error.name + ')'
         text('audioMessage', 'Listen only. ' + reason + ' and restart audio.')
+    } finally {
+        if (voice === node) listInputs(node)
     }
 }
 $('retry').onclick = () => {
@@ -212,6 +239,7 @@ $('signin').onsubmit = async event => {
         }
         await ctx.resume()
         await ctx.audioWorklet.addModule('/audio.js?v=181')
+        micId = localStorage.getItem("blovoip-mic") || ""
         let key = localStorage.getItem('blovoip-key')
         if (!/^[a-f0-9]{64}$/.test(key)) {
             key = Array.from(crypto.getRandomValues(new Uint8Array(32)), x => x.toString(16).padStart(2,'0')).join('')

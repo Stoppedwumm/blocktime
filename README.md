@@ -17,8 +17,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.8.1.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.8.1.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.8.2.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.8.2.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -327,6 +327,7 @@ Allow microphone access when prompted. Use **Friends and privacy** to
 exchange codes or restrict incoming calls. The browser has no Minecraft
 server identity, so server-only rooms stay hidden.
 
+During a call, choose **Microphone** to switch browser inputs. The choice is saved in site storage.
 The browser uses the device sample rate and converts to and from 16 kHz.
 During a call, **Mic** shows outgoing signal and **Incoming** shows audio
 arriving from the relay. If Mic stays flat when you speak, check microphone
@@ -510,8 +511,23 @@ Hang up. Leaving the world or losing the connection ends the call.
   begins. Only an initial appears when no picture is available. The optional
   Minecraft server add-on does not receive profile images.
 
-Use headphones and allow Java or your launcher microphone access. Audio uses
-the default Java Sound devices at 16 kHz, mono, signed 16-bit PCM, 20 ms per
+### Minecraft microphone
+
+Choose **Calls → Microphone** before calling or **Microphone** in a live
+call or group. Use Up/Down to select a device and Alt/Option to apply it.
+Left cancels. An asterisk marks the saved choice. Reopen the picker to
+refresh the list or reselect a device to retry. Switching preserves mute
+and playback. The choice is stored locally as `micDevice` in
+`config/blocktime.properties`. An unavailable selection requires choosing
+another mic or **System default**.
+
+The phone's Mic bar shows input after gain while unmuted. If it stays flat,
+check **Volume → Mic**, the chosen device and the microphone permissions
+for Java or your launcher. If the bar moves, compare it with the browser's
+**Incoming** meter and check tab and output volume.
+
+Use headphones. Capture supports 16, 44.1 and 48 kHz mono or stereo Java
+Sound inputs. Transport uses 16 kHz, mono, signed 16-bit PCM, 20 ms per
 frame, roughly 256 kbit/s per direction plus overhead. Mute stops transmission.
 WSS protects transport. The relay can hear audio and mixes it in memory without
 recording. There is no end-to-end encryption or echo cancellation.

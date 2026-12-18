@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BLOVOIP · Voice calls</title>
-<link rel="stylesheet" href="/style.css?v=181">
-<script type="module" src="/app.js?v=181"></script>
+<link rel="stylesheet" href="/style.css?v=182">
+<script type="module" src="/app.js?v=182"></script>
 <header><strong><svg width="35" height="32" viewBox="0 0 35 32" aria-hidden="true"><path fill="currentColor" d="M1 12h5v9H1zm7-8h5v24H8zm7 4h5v16h-5zm7-7h5v30h-5zm7 11h5v9h-5z"/></svg>BLOVOIP</strong><span id="host"></span></header>
 <main>
 <section id="login">
@@ -42,6 +42,7 @@
 <h3 id="phase"></h3><h1 id="partner"></h1><div id="members"></div>
 <output id="timer"></output>
 <div id="audioStatus" hidden>
+<div><label>Microphone <select id="device"><option value="">System default</option></select></label></div>
 <label>Mic <meter id="tx" min="0" max="1" value="0"></meter></label>
 <label>Incoming <meter id="rx" min="0" max="1" value="0"></meter></label>
 <p id="audioMessage" role="status"></p><button class="light" id="retry">Restart audio</button>

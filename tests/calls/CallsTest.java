@@ -34,7 +34,25 @@ public final class CallsTest {
         assert count == (scenario.equals("username") || scenario.equals("friend") ? 1 : 0) : sent;
     }
 
+    private static void microphoneConversion() {
+        for(int hz:new int[]{16000,44100,48000}) for(int channels:new int[]{1,2}) {
+            byte[] raw=new byte[hz/50*channels*2];
+            for(int i=0;i<raw.length/2;i++) {
+                int sample=(i%channels==0?12000:6000)*(i<raw.length/4?1:-1);
+                raw[2*i]=(byte)sample;
+                raw[2*i+1]=(byte)(sample>>8);
+            }
+            byte[] voice=Microphones.mono(raw,channels);
+            assert voice.length==640;
+            for(int i=0;i<320;i++) {
+                int sample=(voice[2*i]&255)|(voice[2*i+1]<<8);
+                assert sample==(channels==1?12000:9000)*(i<160?1:-1);
+            }
+        }
+    }
+
     public static void main(String[] args) {
+        microphoneConversion();
         for (String scenario : new String[]{"username","friend","cancel","stale","disconnect"})
             handshake(scenario);
         String face=Portrait.skin(1,(x,y)->x<40?0xffabcdef:x==40?0xff012345:0);

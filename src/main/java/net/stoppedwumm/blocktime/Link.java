@@ -76,6 +76,13 @@ final class Link implements WebSocket.Listener {
     private volatile int generation;
     private SourceDataLine output;
     private TargetDataLine input;
+    final Microphones microphones=new Microphones();
+    volatile String micId="";
+    private volatile int captureId;
+    private boolean capturing;
+    private volatile int peak;
+    private volatile long lastFrame;
+
     volatile boolean inputFailed, outputFailed;
 
     private String consent = "";
@@ -111,6 +118,7 @@ final class Link implements WebSocket.Listener {
             if (Files.notExists(file)) Files.writeString(file,
                 "url=" + DEFAULT_URL + "\ntoken=\n", StandardOpenOption.CREATE_NEW);
             Properties props = load(file);
+            micId = props.getProperty("micDevice","");
             mic = gain(props,"mic");
             playbackGain = gain(props,"playback");
             String token = props.getProperty("token", "").trim();
@@ -233,7 +241,7 @@ final class Link implements WebSocket.Listener {
                     int session = ++generation;
                     inputFailed=outputFailed=false;
                     Thread.ofPlatform().daemon().name("Blocktime playback").start(() -> play(session,queue));
-                    Thread.ofPlatform().daemon().name("Blocktime capture").start(() -> capture(session));
+                    startCapture();
                 } else if (changed && next[0].equals("idle")) stop();
                 if (changed && next[0].equals("confirming")) {
                     // Acknowledge only our still-pending attempt, once per call.
@@ -290,28 +298,72 @@ final class Link implements WebSocket.Listener {
         }
     }
 
-    private void capture(int session) {
-        try (TargetDataLine in=AudioSystem.getTargetDataLine(PCM)) {
-            in.open(PCM,3200);
+    synchronized void chooseMic(String id) {
+        if (config==null) { notice="No config"; return; }
+        try {
+            var props=load(config);
+            props.setProperty("micDevice",id);
+            save(config,props);
+        } catch (IOException e) { notice="Save failed"; return; }
+        micId=id;
+        if (capturing) startCapture();
+        else notice="Mic saved";
+    }
+
+    private void startCapture() {
+        capturing=true;
+        int id=++captureId;
+        String device=micId;
+        TargetDataLine old=input;
+        input=null;
+        inputFailed=false;
+        lastFrame=0;
+        peak=0;
+        Thread.ofPlatform().daemon().name("Blocktime capture").start(() -> {
+            if (old!=null) old.close();
+            if (id==captureId) capture(id,device);
+        });
+    }
+
+    int micLevel() {
+        if (muted || inputFailed || System.nanoTime()-lastFrame>300_000_000L) return 0;
+        return (int)(100*Math.sqrt(peak/32768.0));
+    }
+
+    private void capture(int id,String device) {
+        try (TargetDataLine in=Microphones.open(device)) {
+            AudioFormat format=in.getFormat();
+            int size=(int)format.getSampleRate()/50*format.getFrameSize();
             synchronized (this) {
-                if (session!=generation) return;
+                if (id!=captureId) return;
                 input=in;
             }
             in.start();
-            while (session==generation) {
-                byte[] frame=new byte[640];
-                int read=in.read(frame,0,frame.length);
-                if (read!=frame.length) throw new IOException("Microphone stopped");
+            while (id==captureId) {
+                byte[] raw=new byte[size];
+                for(int pos=0;pos<size;) {
+                    int n=in.read(raw,pos,size-pos);
+                    if (id!=captureId) return;
+                    if (n<=0) throw new IOException("Microphone stopped");
+                    pos+=n;
+                }
+                if (muted) continue;
+                byte[] frame=Microphones.mono(raw,format.getChannels());
+                amplify(frame,mic);
+                int max=0;
+                for (int i=0;i<640;i+=2)
+                    max=Math.max(max,Math.abs((frame[i]&255)|(frame[i+1]<<8)));
                 synchronized (this) {
-                    if (session==generation && !muted) {
-                        amplify(frame,mic);
+                    if (id==captureId && !muted) {
+                        peak=Math.max(max,peak*4/5);
+                        lastFrame=System.nanoTime();
                         send(null,frame);
                     }
                 }
             }
         } catch (Exception ex) {
             synchronized (this) {
-                if (session==generation) inputFailed=true;
+                if (id==captureId) inputFailed=true;
             }
         }
     }
@@ -319,6 +371,9 @@ final class Link implements WebSocket.Listener {
     private void stop() {
         mix = new String[]{"mix","","",""};
         generation++;
+        captureId++;
+        capturing=false;
+        peak=0;
         // Closing the lines unblocks a pending read/write without blocking the game.
         if (input!=null) Thread.startVirtualThread(input::close);
         if (output!=null) Thread.startVirtualThread(output::close);

@@ -11,7 +11,7 @@ final class Calls {
         {0,4,7,12,-99,7,4,0}, {7,2,9,4,11,7}, {-5,0,3,7,3,0}, {0,7,4,9,7,4,0}, {}
     };
     private static final int GREEN=0xff22c768, RED=0xffea3552;
-    private enum Menu { CALLS, PROFILE, EDIT, TONES, ONLINE }
+    private enum Menu { CALLS, PROFILE, EDIT, TONES, ONLINE, MIC }
     private Menu menu=Menu.CALLS;
     private int index, tone, clock, guard, refresh;
     private boolean custom;
@@ -115,12 +115,16 @@ final class Calls {
             case TONES -> TONES;
             case PROFILE -> new String[]{"Use skin","Use pixel art","Edit pixel art"};
             default -> new String[]{"Call username","Online users","My profile","Ringtones",
-                l.friendsOnly?"Friends only":"Everyone"};
+                "Microphone",l.friendsOnly?"Friends only":"Everyone"};
         };
     }
 
     boolean press(int key,Link l) {
         l.notice="";
+        if (menu==Menu.MIC) {
+            if (l.microphones.press(key,l)) show(Menu.CALLS);
+            return false;
+        }
         if (menu==Menu.EDIT) {
             int action=editor.press(key);
             if (action!=0) {
@@ -146,6 +150,7 @@ final class Calls {
             case CALLS -> {
                 if (index==2) show(Menu.PROFILE);
                 else if (index==3) { show(Menu.TONES); play(index,false); }
+                else if (index==4) { l.microphones.refresh(l); show(Menu.MIC); }
                 else if (!l.callsV2) l.notice=l.state[0].equals("offline")?"Offline":"Update relay";
                 else if (index==0) PhoneTextBox.edit("Call username","",16,raw->{
                     String name=raw.strip();
@@ -169,6 +174,7 @@ final class Calls {
     }
 
     void draw(Handset h,Link l,String confirm) {
+        if (menu==Menu.MIC) { l.microphones.draw(h,l,confirm); return; }
         if (menu==Menu.EDIT) { editor.editor(h,l); return; }
         h.frame(switch(menu) {
             case ONLINE -> "Online users";
@@ -183,7 +189,7 @@ final class Calls {
         String hint=switch(menu) {
             case TONES -> "Set: "+TONES[tone];
             case PROFILE -> custom?"Pixel art":"Minecraft skin";
-            case CALLS -> index==4?"Who can call me":"< Home";
+            case CALLS -> index==5?"Who can call me":"< Home";
             default -> "< Back";
         };
         h.small(l.notice.isEmpty()?hint:l.notice,61,193,WHITE);

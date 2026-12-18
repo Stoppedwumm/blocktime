@@ -35,6 +35,7 @@ final class Rooms {
     }
 
     void draw(Handset h,Link l,String confirm) {
+        if(screen.equals("Microphone")) { l.microphones.draw(h,l,confirm); return; }
         var state=l.state;
         var mix=l.mix;
         var rooms=parse(state[3]);
@@ -74,6 +75,7 @@ final class Rooms {
                 title=state[1];
                 choices.add(new Row(l.muted?"Unmute":"Mute","mute"));
                 choices.add(new Row("Volume","Volume"));
+                choices.add(new Row("Microphone","Microphone"));
                 if(current!=null && current.mine) {
                     choices.add(new Row("Manage room","Manage"));
                 }
@@ -125,12 +127,22 @@ final class Rooms {
         h.frame(title,l);
         h.list(labels,index,60);
         if(screen.equals("Join")) h.label(selected.owner,61,160,Handset.WHITE);
-        h.label(l.notice.isEmpty()?footer:l.notice,61,195,Handset.WHITE);
+        if(screen.equals("Live")) {
+            h.small(l.muted?"Muted":"Mic",24,190,Handset.WHITE);
+            h.box(40,191,68,4,1,Handset.INK);
+            int level=l.micLevel();
+            if(level>0) h.box(40,191,Math.max(1,68*level/100),4,0,level>96?Handset.ORANGE:0xff46ebbf);
+        }
+        h.label(l.notice.isEmpty()?footer:l.notice,61,200,Handset.WHITE);
         h.finish(confirm+" Select");
     }
 
     boolean press(int key,Link l) {
         l.notice="";
+        if(screen.equals("Microphone")) {
+            if(l.microphones.press(key,l)) open("Live");
+            return false;
+        }
         if(screen.equals("Level")) {
             if(key==5) {
                 if(volumeRow<2) l.volume(volumeRow==0,level);
@@ -180,7 +192,8 @@ final class Rooms {
                 open("Level");
             }
             default -> {
-                if(action.equals("mute")) l.muted=!l.muted;
+                if(action.equals("Microphone")) { l.microphones.refresh(l); open(action); }
+                else if(action.equals("mute")) l.muted=!l.muted;
                 else if(action.equals("leave") || action.equals("delete")) l.command(action);
                 else open(action);
             }
