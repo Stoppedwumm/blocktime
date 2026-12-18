@@ -1,9 +1,42 @@
 package net.stoppedwumm.blocktime;
 
 import java.util.Arrays;
+import java.net.http.WebSocket;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.concurrent.CompletableFuture;
 
 public final class CallsTest {
+    private static void handshake(String scenario) {
+        var sent = new ArrayList<String>();
+        WebSocket ws = (WebSocket) Proxy.newProxyInstance(CallsTest.class.getClassLoader(),
+            new Class<?>[]{WebSocket.class}, (proxy, method, args) -> {
+                if (method.getName().equals("sendText")) {
+                    sent.add(args[0].toString());
+                    return CompletableFuture.completedFuture(proxy);
+                }
+                return null;
+            });
+        var link = new Link();
+        link.onOpen(ws);
+        String id = "a".repeat(24);
+        link.onText(ws,"calls|2|everyone",true);
+        link.onText(ws,"idle|||",true);
+        link.command(scenario.equals("friend") ? "dial 12345678 Bob" : "call bob");
+        link.onText(ws,"card|"+id+"|Bob|",true);
+        link.onText(ws,"outgoing|Bob||",true);
+        if (scenario.equals("cancel")) link.command("leave");
+        String reply = scenario.equals("stale") ? "b".repeat(24) : id;
+        link.onText(ws,"reply|"+reply+"|accepted",true);
+        if (scenario.equals("disconnect")) link.close();
+        for (int i=0;i<2;i++) link.onText(ws,"confirming|Bob||",true);
+        long count = sent.stream().filter(s -> s.equals("confirm "+id)).count();
+        assert count == (scenario.equals("username") || scenario.equals("friend") ? 1 : 0) : sent;
+    }
+
     public static void main(String[] args) {
+        for (String scenario : new String[]{"username","friend","cancel","stale","disconnect"})
+            handshake(scenario);
         String face=Portrait.skin(1,(x,y)->x<40?0xffabcdef:x==40?0xff012345:0);
         assert Portrait.valid(face) && face.startsWith("s012345abcdef");
         assert !Portrait.valid("p"+"z".repeat(256));
@@ -28,7 +61,7 @@ public final class CallsTest {
         for (String phase:new String[]{"incoming","outgoing","waiting","confirming"}) {
             calls.ringing(h,link,new String[]{phase,"Alice","",""},0,"Alt");
             assert h.labels.stream().anyMatch(l->l.text().equals("Alice"));
-            if (phase.equals("confirming")) assert h.labels.stream().anyMatch(l->l.text().equals("Confirm"));
+            assert h.labels.stream().noneMatch(l->l.text().equals("Confirm"));
             if (phase.equals("incoming")) assert h.labels.stream().anyMatch(l->l.text().equals("Answer"));
         }
         assert Arrays.stream(h.pixels).anyMatch(p->p==Portrait.PALETTE[1]);

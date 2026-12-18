@@ -77,7 +77,7 @@ final class Link implements WebSocket.Listener {
     private String consent = "";
     volatile boolean callsV2, friendsOnly;
     volatile String callId="", picture="";
-    private String cardName="";
+    private String cardName="", dialed="";
     private boolean ringing, accepted;
 
     synchronized void publish(String portrait) {
@@ -158,12 +158,13 @@ final class Link implements WebSocket.Listener {
         if (cmd.equals("leave")) stop();
         else if (cmd.startsWith("dial ") || cmd.startsWith("call ")) {
             if (!callsV2) { notice="Update relay"; return; }
+            if (!state[0].equals("idle")) return;
+            dialed=cmd.substring(cmd.lastIndexOf(' ')+1);
             consent="";
-        } else if (cmd.equals("accept") || cmd.equals("confirm") || cmd.equals("decline")) {
-            boolean confirm=cmd.equals("confirm");
-            if (callId.isEmpty() || !(confirm ? state[0].equals("confirming") && accepted :
-                    state[0].equals("incoming") && ringing) || !state[1].equals(cardName)) return;
-            if (!cmd.equals("decline")) consent="direct|"+cardName+"|"+callId;
+        } else if (cmd.equals("accept") || cmd.equals("decline")) {
+            if (callId.isEmpty() || !state[0].equals("incoming") || !ringing ||
+                    !state[1].equals(cardName)) return;
+            if (cmd.equals("accept")) consent="direct|"+cardName+"|"+callId;
             cmd+=" "+callId;
         }
         else if (cmd.startsWith("join ") || cmd.startsWith("create ")) {
@@ -201,12 +202,13 @@ final class Link implements WebSocket.Listener {
                 picture=Portrait.valid(next[3]) ? next[3] : "";
                 accepted=false;
             } else if (next.length==3 && next[0].equals("reply") && callId.equals(next[1])) {
-                accepted=next[2].equals("accepted");
-                if (!accepted) notice=next[2];
+                accepted=next[2].equals("accepted") && state[0].equals("outgoing")
+                    && state[1].equals(cardName) && dialed.equalsIgnoreCase(cardName);
+                if (!next[2].equals("accepted")) notice=next[2];
             } else if (next.length == 5 && next[0].equals("social")) book = Contacts.Book.parse(next);
             else if (next.length == 2 && next[0].equals("notice")) notice = next[1];
             else if (next.length == 4 && "mix".equals(next[0])) mix=next;
-            else if ("error".equals(next[0])) { notice = next.length>1 ? next[1] : "Unavailable"; consent = ""; }
+            else if ("error".equals(next[0])) { notice = next.length>1 ? next[1] : "Unavailable"; if (state[0].equals("idle")) dialed=""; }
             else if (next.length == 4) {
                 if (next[0].equals("incoming") && (!callsV2 || !ringing || !next[1].equals(cardName))) {
                     send("leave",null);
@@ -226,6 +228,19 @@ final class Link implements WebSocket.Listener {
                     int session = ++generation;
                     Thread.startVirtualThread(() -> sound(session));
                 } else if (changed && next[0].equals("idle")) stop();
+                if (changed && next[0].equals("confirming")) {
+                    // Acknowledge only our still-pending attempt, once per call.
+                    if (!accepted || !state[0].equals("outgoing") || !next[1].equals(cardName)
+                            || callId.isEmpty() || !dialed.equalsIgnoreCase(cardName)) {
+                        send("leave",null);
+                        ws.request(1);
+                        return null;
+                    }
+                    accepted=false;
+                    dialed="";
+                    consent="direct|"+cardName+"|"+callId;
+                    send("confirm "+callId,null);
+                }
                 state = next;
             }
         }
@@ -278,7 +293,7 @@ final class Link implements WebSocket.Listener {
     private void stop() {
         mix = new String[]{"mix","","",""};
         generation++;
-        consent=callId=cardName=picture="";
+        consent=dialed=callId=cardName=picture="";
         ringing=accepted=false;
         playback.clear();
     }

@@ -4,11 +4,20 @@ const text = (id, value) => $(id).textContent = value
 const notice = message => text('notice', message)
 const list = raw => raw ? raw.split(',') : []
 let socket, ctx, voice, stream, source, muted, username, nonce, state, deadline, ring
+let dialed, cardName, accepted
 const active = () => state === 'direct' || state === 'room'
 text('host', location.host)
 
 function send(message) {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(message)
+    if (socket?.readyState !== WebSocket.OPEN) return
+    if (typeof message === 'string') {
+        if (message.startsWith('call ') || message.startsWith('dial ')) {
+            if (state !== 'idle') return
+            dialed = message.split(' ').pop().toLowerCase()
+        }
+        if (message === 'leave') dialed = accepted = null
+    }
+    socket.send(message)
 }
 function stopAudio() {
     clearInterval(ring)
@@ -67,8 +76,8 @@ function row(parent, label, action, command) {
     $(parent).append(line)
 }
 const phases = new Map(Object.entries({
-    idle:'', incoming:'Incoming call', outgoing:'Ringing…', confirming:'Answered · Confirm to connect',
-    waiting:'Waiting for caller confirmation', direct:'Direct call', room:'Group call'
+    idle:'', incoming:'Incoming call', outgoing:'Ringing…', confirming:'Connecting…',
+    waiting:'Connecting…', direct:'Direct call', room:'Group call'
 }))
 function receive({data}) {
     if (typeof data !== 'string') {
@@ -86,8 +95,12 @@ function receive({data}) {
         case 'timer': deadline = Date.now() + Number(arg)*1000; return
         case 'expired': return notice(arg === 'room' ? '30 minutes reached. Join the room again to continue.' : '10 minutes reached. Call again to continue.')
         case 'notice': case 'error': return notice(arg)
-        case 'reply': if (a !== 'accepted') notice(a); return
-        case 'card': nonce = arg; return
+        case 'reply':
+            if (arg !== nonce) return
+            if (a !== 'accepted') notice(a)
+            accepted = a === 'accepted' && state === 'outgoing' && dialed === cardName?.toLowerCase()
+            return
+        case 'card': nonce = arg; cardName = a; accepted = false; return
         case 'mix': return text('members', state === 'direct' ? '' : list(arg).map(item => item.split(':')[0]).join(', '))
         case 'calls': $('privacy').checked = a === 'friends'; return
         case 'social':
@@ -105,12 +118,21 @@ function receive({data}) {
     }
     if (!phases.has(op)) return
     if (op !== state) {
+        if (op === 'confirming') {
+            if (!accepted || state !== 'outgoing' || arg !== cardName || !nonce || !dialed) {
+                send('leave')
+                return
+            }
+            send('confirm ' + nonce)
+            accepted = false
+        }
+        if (op === 'idle') dialed = nonce = accepted = null
         stopAudio()
         state = op
         show('lobby', op === 'idle')
         show('call', op !== 'idle')
-        show('yes', op === 'incoming' || op === 'confirming')
-        text('yes', op === 'incoming' ? 'Answer' : 'Confirm')
+        show('yes', op === 'incoming')
+        text('yes', 'Answer')
         text('leave', active() ? 'Leave' : op === 'incoming' ? 'Decline' : 'Cancel')
         text('phase', phases.get(op))
         text('partner', arg)
@@ -186,7 +208,7 @@ $('disconnect').onclick = () => socket.close()
 $('privacy').onchange = () => send('privacy ' + ($('privacy').checked ? 'friends' : 'everyone'))
 $('yes').onclick = () => {
     ctx.resume()
-    send((state === 'incoming' ? 'accept ' : 'confirm ') + nonce)
+    if (state === 'incoming') send('accept ' + nonce)
 }
 $('leave').onclick = () => send(state === 'incoming' ? 'decline ' + nonce : 'leave')
 $('mute').onclick = () => {

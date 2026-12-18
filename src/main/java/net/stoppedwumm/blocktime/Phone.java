@@ -154,6 +154,7 @@ public final class Phone implements ClientModInitializer {
                 String status = switch (s[0]) {
                     case "incoming" -> "Incoming call";
                     case "outgoing" -> "Ringing";
+                    case "confirming","waiting" -> "Connecting";
                     default -> link.muted ? "Muted" : "Mic live";
                 };
                 mc.inGameHud.setOverlayMessage(net.minecraft.text.Text.literal(
@@ -217,8 +218,7 @@ public final class Phone implements ClientModInitializer {
             case "Camera" -> new String[]{"Take photo", "Flip lens", "Home"};
             case "Call" -> switch (s[0]) {
                 case "incoming" -> new String[]{"Answer", "Decline"};
-                case "outgoing","waiting" -> new String[]{"Cancel"};
-                case "confirming" -> new String[]{"Confirm","Cancel"};
+                case "outgoing","waiting","confirming" -> new String[]{"Cancel"};
                 default -> new String[]{link.muted ? "Unmute" : "Mute", "Hang up"};
             };
             default -> new String[]{"Calls","Groups","Camera","Selfie","Friends","Arcade","Gallery","Recipes","Calc","YouTube","Music","Messages"};
@@ -313,7 +313,6 @@ public final class Phone implements ClientModInitializer {
                 switch (choice) {
                     case "Answer" -> link.command("accept");
                     case "Decline" -> link.command("decline");
-                    case "Confirm" -> link.command("confirm");
                     case "Mute", "Unmute" -> link.muted = !link.muted;
                     default -> link.command("leave");
                 }

@@ -17,8 +17,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.7.0.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.7.0.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.7.2.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.7.2.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -27,7 +27,7 @@ older installation, set the URL in NeoForge settings or edit
 `https://blovoip.stoppedwumm.net/` also works.
 
 Both clients use the same `config/blocktime.properties` settings and can
-call each other on the same public or private BLOVOIP node. Direct calls require both clients and the BLOVOIP relay to be updated to 1.7.0. The optional Minecraft server add-on stays at 1.6.0.
+call each other on the same public or private BLOVOIP node. Direct calls require both clients and the BLOVOIP relay to use 1.7.0 or later. The optional Minecraft server add-on stays at 1.6.0.
 
 ### Optional phone sharing on dedicated servers
 
@@ -308,7 +308,7 @@ Public browser profiles have their own friend code, separate from the mod.
 On private nodes only one connection per account is allowed.
 
 Call a username, pick an available player, or join an existing room.
-The recipient answers and the caller confirms before voice starts.
+The recipient answers. The caller’s client automatically acknowledges the answer before voice starts.
 Allow microphone access when prompted. Use **Friends and privacy** to
 exchange codes or restrict incoming calls. The browser has no Minecraft
 server identity, so server-only rooms stay hidden.
@@ -328,8 +328,7 @@ protocol. The native protocol remains open to compatible third-party clients.
 To update an existing Linux installation, run `sudo sh blovoip/systemd/install.sh`
 from the updated repository root. This restarts the relay and disconnects
 active calls. For Docker, rebuild and recreate the container. Manual installs
-must include the `site/` directory next to `server.py`. No mod update is
-needed for clients already using Blocktime 1.7.0.
+must include the `site/` directory next to `server.py`. Older 1.7.0 mods remain compatible but still prompt the caller manually.
 
 ### Native Linux service
 
@@ -371,7 +370,7 @@ after building the image.
 
 Public names are unverified. Anyone with the URL can see available players,
 ring them and join public rooms. Missing, invalid and duplicate names receive
-temporary Guest_ aliases. Answering a direct call still requires confirmation.
+temporary Guest_ aliases. The recipient still chooses whether to answer.
 Use Blocktime 1.0.1 or later and leave the token empty in config/blocktime.properties.
 Clear any old private token before changing to a public URL.
 
@@ -456,8 +455,10 @@ and friend-code calls. Everyone is the default.
    caller cooldown and the recipient's privacy setting.
 2. On approval it sends `ringringmf` to the recipient and exchanges caller
    cards. The recipient has 30 seconds to answer or decline.
-3. Answer puts the recipient on hold. The caller sees **Call answered** and
-   has 15 seconds to choose **Confirm** or **Cancel**.
+3. After the recipient answers, the caller’s client automatically sends
+   an acknowledgment for the pending call ID. The relay waits up to 15
+   seconds for this response. No second button press is needed on the
+   updated website or in Blocktime 1.7.2 and later.
 4. Only after a valid confirmation does the server connect voice. Until then
    clients keep microphones closed and the server drops audio. Each attempt
    has a new call ID. Decline, cancellation, timeout or disconnect ends it.

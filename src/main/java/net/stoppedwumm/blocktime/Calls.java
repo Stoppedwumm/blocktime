@@ -192,25 +192,23 @@ final class Calls {
 
     boolean ready() { return guard==0; }
     void ringing(Handset h,Link link,String[] state,int selected,String confirm) {
-        boolean incoming=state[0].equals("incoming"), confirmCall=state[0].equals("confirming");
+        boolean incoming=state[0].equals("incoming");
         h.frame(switch(state[0]) {
             case "incoming" -> "Incoming call";
-            case "confirming" -> "Call answered";
-            case "waiting" -> "Waiting...";
+            case "confirming","waiting" -> "Connecting...";
             default -> "Calling...";
         },link);
         int pulse=clock%20;
         h.box(22-pulse/4,51-pulse/4,78+pulse/2,78+pulse/2,20,0x443bc9b5);
         Portrait.draw(h,link.picture,state[1],90,64);
         h.label(state[1],61,137,WHITE);
-        h.small(incoming?"Wants to talk":confirmCall?"Connect voice?":
-            state[0].equals("waiting")?"Caller to confirm":"Ringing...",61,151,WHITE);
-        if (incoming || confirmCall) {
+        h.small(incoming?"Wants to talk":state[0].equals("outgoing")?"Ringing...":"Answered",61,151,WHITE);
+        if (incoming) {
             for (int i=0;i<2;i++) {
                 int x=9+i*53;
                 if (selected==i) h.box(x-2,168,51,32,12,WHITE);
                 h.box(x,170,47,28,10,i==0?GREEN:RED);
-                h.small(i==0?(incoming?"Answer":"Confirm"):(incoming?"Decline":"Cancel"),x+23,181,WHITE);
+                h.small(i==0?"Answer":"Decline",x+23,181,WHITE);
             }
         } else {
             h.box(21,170,80,28,10,RED);
