@@ -5,19 +5,20 @@ import static net.stoppedwumm.blocktime.Handset.*;
 
 /** Local minigames. Game time advances only while the phone is held. */
 final class Arcade {
-    private static final String[] GAMES={"Orchard","Night Drive","Pairs"};
+    private static final String[] GAMES={"Orchard","Night Drive","Pairs","Sky Relay","Glow Stack"};
     private static final int MINT=0xff46ebbf, PINK=0xffff517b, BLUE=0xff66adff;
     private final Random random=new Random();
-    private final int[] best=new int[3];
+    private final Arcade3D scene=new Arcade3D(random);
+    private final int[] best=new int[GAMES.length];
     private final Deque<Integer> body=new ArrayDeque<>();
     private final List<Integer> cards=new ArrayList<>();
     private final boolean[] matched=new boolean[16];
     private final int[] road=new int[8];
-    private int game, selection, score, clock, food, direction, next, lane, cursor, first, second;
+    private int game=3, selection, score, clock, food, direction, next, lane, cursor, first, second;
     private boolean menu=true,paused,over,won;
 
     Activity activity() {
-        if (menu) return Activity.ARCADE;
+        if (menu || game>=3) return Activity.ARCADE;
         return switch (game) { case 0 -> Activity.ORCHARD; case 1 -> Activity.DRIVE; default -> Activity.PAIRS; };
     }
 
@@ -28,6 +29,7 @@ final class Arcade {
         menu=paused=over=won=false;
         selection=score=clock=cursor=0;
         switch(game) {
+            case 3,4 -> scene.reset(game==3);
             case 0 -> {
                 body.clear();
                 body.addAll(List.of(89,88,87));
@@ -52,6 +54,11 @@ final class Arcade {
 
     void tick() {
         if(menu || paused || over) return;
+        if(game>=3) {
+            scene.tick(System.nanoTime());
+            syncScene();
+            return;
+        }
         clock++;
         if(game==0 && clock>=Math.max(2,6-score/5)) {
             clock=0;
@@ -74,17 +81,28 @@ final class Arcade {
         if(game!=2) best[game]=Math.max(best[game],score);
     }
 
+    private void syncScene() {
+        score=scene.score();
+        best[game]=Math.max(best[game],score);
+        over=scene.over();
+    }
+
     boolean press(int key) {
         if(menu || paused || over) {
             if(menu && key==3) return true;
-            if(key!=5) selection=Math.floorMod(selection+(key==1 || key==3?-1:1),menu?3:2);
+            if(key!=5) selection=Math.floorMod(selection+(key==1 || key==3?-1:1),menu?GAMES.length:2);
             else if(menu) start(selection);
             else if(selection==1) menu();
             else if(over) start(game);
             else paused=false;
             return false;
         }
-        if(game==2) {
+        if(game>=3) {
+            scene.advance(System.nanoTime());
+            if(key==5) { paused=true; selection=0; scene.freeze(); }
+            else scene.press(key);
+            syncScene();
+        } else if(game==2) {
             if(key==5 && cursor==16) { paused=true; selection=0; }
             else if(key==5 && second<0 && !matched[cursor] && cursor!=first) {
                 if(first<0) first=cursor;
@@ -121,11 +139,15 @@ final class Arcade {
     void draw(Handset h,Link l,String confirm) {
         h.frame(menu?"Arcade":GAMES[game],l);
         if(menu) {
-            h.list(GAMES,selection,58);
-            h.label(new String[]{"Eat the fruit","Dodge traffic","Match the tiles"}[selection],61,151,MINT);
-            h.label("Best  "+best[selection],61,177,WHITE);
+            h.list(GAMES,selection,47);
+            h.small(new String[]{"Eat the fruit","Dodge traffic","Match the tiles","3D  /  Fly through gates","3D  /  Time each drop"}[selection],61,182,MINT);
+            h.label("Best  "+best[selection],61,195,WHITE);
             h.finish(confirm+" Play");
             return;
+        }
+        if(game>=3 && !paused && !over) {
+            scene.advance(System.nanoTime());
+            syncScene();
         }
         h.label((game==2?"Turns  ":"Score  ")+score,61,49,WHITE);
         if(paused || over) {
@@ -133,6 +155,11 @@ final class Arcade {
             h.list(new String[]{over?"Play again":"Resume","Arcade"},selection,103);
             h.label("Best  "+best[game],61,179,MINT);
             h.finish(confirm+" Select");
+            return;
+        }
+        if(game>=3) {
+            scene.draw(h);
+            h.finish(confirm+" Pause");
             return;
         }
         h.box(11,63,100,132,5,INK);

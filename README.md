@@ -17,8 +17,8 @@ Use Java 21 and install **one** build in the Minecraft 1.21.11 instance's mods f
 
 | Loader | JAR | Additional dependency |
 | --- | --- | --- |
-| NeoForge 21.11.48 | `blocktime-neoforge-1.7.2.jar` | None |
-| Fabric Loader 0.18.4 or newer | `blocktime-1.7.2.jar` | Fabric API 0.141.3 for 1.21.11 |
+| NeoForge 21.11.48 | `blocktime-neoforge-1.8.0.jar` | None |
+| Fabric Loader 0.18.4 or newer | `blocktime-1.8.0.jar` | Fabric API 0.141.3 for 1.21.11 |
 
 Fresh installs connect to **wss://blovoip.stoppedwumm.net/ws** with an empty
 token when you join a world. Existing relay URLs are preserved. To switch an
@@ -209,16 +209,30 @@ only what you hear.
 
 ## Arcade
 
-The phone includes three offline games. Choose **Arcade** and select a game.
+The phone includes five offline games. Choose **Arcade** and select a game.
 
+- **Sky Relay** is a 3D flight course. Tap the arrows to line up the red
+  marker with the mint gate on the little grid. Fly through the gate to
+  score and speed up. Three misses end the run.
+- **Glow Stack** is a 3D tower game. Press Down to drop the sliding slab.
+  Overhangs fall away, perfect drops preserve the footprint and each new
+  slab moves along the other axis. Missing the tower ends the run.
 - **Orchard** uses the arrows to steer. Eat the fruit and avoid the walls and tail.
 - **Night Drive** uses Left and Right to dodge traffic as it speeds up.
 - **Pairs** uses the arrows to select tiles and confirm to reveal them.
   Match all eight pairs in as few turns as possible.
 
-Confirm pauses the first two games. In Pairs, move past the bottom row and
+Confirm pauses either 3D game, Orchard and Night Drive. In Pairs, move past the bottom row and
 choose Pause. The pause menu returns to Arcade. Best scores last for the
 current game client session. Friend requests are under Friends → Requests.
+
+### GitHub releases
+
+On pushes to `main`, the build workflow compares the root Gradle version
+with the first parent. Change it together with the NeoForge Gradle version
+and both mod descriptors. After successful builds and tests, a version
+change publishes both client JARs with generated notes under `v<version>`.
+Pull requests, unchanged versions and existing releases skip publication.
 
 ## Voice rooms
 

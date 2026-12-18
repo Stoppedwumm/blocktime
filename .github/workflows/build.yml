@@ -28,6 +28,8 @@ jobs:
           javac -proc:none -d build/media-tests tests/messages/*.java
           javac -proc:none -d build/media-tests tests/calls/CallsTest.java
           java -ea net.stoppedwumm.blocktime.CallsTest
+          javac -proc:none -d build/media-tests tests/arcade/ArcadeTest.java
+          java -ea net.stoppedwumm.blocktime.ArcadeTest
           java -ea net.stoppedwumm.blocktime.InboxTest
           java -ea net.stoppedwumm.blocktime.PresenceTest
           javac -proc:none -d build/media-tests tests/media/PairFixture.java
@@ -80,3 +82,61 @@ jobs:
           name: Blocktime-Server-${{ matrix.loader }}-1.21.11
           path: server/${{ matrix.loader }}/build/libs/blocktime-server-*.jar
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [build, neoforge, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compare client version with first parent
+        id: version
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, pathlib, re, subprocess, tomllib
+          def version(source):
+              match = re.search(r"""(?m)^version\s*=\s*['"]([0-9]+\.[0-9]+\.[0-9]+(?:-[\w.-]+)?)['"]""", source)
+              if not match:
+                  raise SystemExit("Missing or invalid client version")
+              return match[1]
+          def read(path):
+              return pathlib.Path(path).read_text()
+          current = version(read("build.gradle"))
+          previous = version(subprocess.check_output(["git", "show", "HEAD^:build.gradle"], text=True))
+          if current != previous:
+              if (version(read("neoforge/build.gradle")) != current or
+                  json.loads(read("src/main/resources/fabric.mod.json"))["version"] != current or
+                  tomllib.loads(read("neoforge/src/main/resources/META-INF/neoforge.mods.toml"))["mods"][0]["version"] != current):
+                  raise SystemExit("Client versions disagree")
+              print("number=" + current)
+          PY
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.number != ''
+        with:
+          name: Blocktime-Fabric-1.21.11
+          path: release
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.number != ''
+        with:
+          name: Blocktime-NeoForge-21.11.48
+          path: release
+      - name: Publish client JARs
+        if: steps.version.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+          assets=("release/blocktime-$VERSION.jar" "release/blocktime-neoforge-$VERSION.jar")
+          for file in "${assets[@]}"; do unzip -tq "$file"; done
+          gh release create "$tag" "${assets[@]}" --target "$GITHUB_SHA" \
+            --title "Blocktime $VERSION" --generate-notes
