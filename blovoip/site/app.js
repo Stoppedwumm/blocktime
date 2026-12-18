@@ -1,0 +1,197 @@
+const $ = id => document.getElementById(id)
+const show = (id, value) => $(id).hidden = !value
+const text = (id, value) => $(id).textContent = value
+const notice = message => text('notice', message)
+const list = raw => raw ? raw.split(',') : []
+let socket, ctx, voice, stream, source, muted, username, nonce, state, deadline, ring
+const active = () => state === 'direct' || state === 'room'
+text('host', location.host)
+
+function send(message) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(message)
+}
+function stopAudio() {
+    clearInterval(ring)
+    stream?.getTracks().forEach(track => track.stop())
+    source?.disconnect()
+    voice?.disconnect()
+    voice?.port.postMessage(null)
+    voice?.port.close()
+    stream = voice = source = null
+    text('timer', '')
+    text('members', '')
+}
+async function startAudio() {
+    const node = voice = new AudioWorkletNode(ctx, 'voice', {outputChannelCount:[1]})
+    node.connect(ctx.destination)
+    muted = false
+    text('mute', 'Mute')
+    node.port.onmessage = ({data}) => {
+        if (voice === node && !muted && socket.bufferedAmount < 6400) send(data)
+    }
+    try {
+        const mic = await navigator.mediaDevices.getUserMedia({audio:{
+            channelCount:1, echoCancellation:true, noiseSuppression:true
+        }})
+        if (voice !== node) return mic.getTracks().forEach(t => t.stop())
+        stream = mic
+        stream.getTracks().forEach(t => t.enabled = !muted)
+        source = ctx.createMediaStreamSource(stream)
+        source.connect(node)
+    } catch {
+        if (voice === node) {
+            notice('Listen only. Allow microphone access and rejoin to speak.')
+            show('mute', false)
+        }
+    }
+}
+function chime() {
+    const tone = ctx.createOscillator(), gain = ctx.createGain()
+    gain.gain.value = .09
+    gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .45)
+    tone.frequency.value = 784
+    tone.connect(gain).connect(ctx.destination)
+    tone.start()
+    tone.stop(ctx.currentTime + .45)
+}
+function row(parent, label, action, command) {
+    const line = document.createElement('div')
+    line.className = 'row'
+    line.textContent = label
+    if (action) {
+        const button = document.createElement('button')
+        button.textContent = action
+        button.onclick = () => { ctx.resume(); notice(''); send(command) }
+        line.append(button)
+    }
+    $(parent).append(line)
+}
+const phases = new Map(Object.entries({
+    idle:'', incoming:'Incoming call', outgoing:'Ringing…', confirming:'Answered · Confirm to connect',
+    waiting:'Waiting for caller confirmation', direct:'Direct call', room:'Group call'
+}))
+function receive({data}) {
+    if (typeof data !== 'string') {
+        if (voice && data.byteLength === 640) voice.port.postMessage(data, [data])
+        return
+    }
+    const [op, arg, a, b] = data.split('|')
+    switch (op) {
+        case 'welcome':
+            username = arg
+            show('login', false)
+            show('desk', true)
+            $('token').value = ''
+            return
+        case 'timer': deadline = Date.now() + Number(arg)*1000; return
+        case 'expired': return notice(arg === 'room' ? '30 minutes reached. Join the room again to continue.' : '10 minutes reached. Call again to continue.')
+        case 'notice': case 'error': return notice(arg)
+        case 'reply': if (a !== 'accepted') notice(a); return
+        case 'card': nonce = arg; return
+        case 'mix': return text('members', state === 'direct' ? '' : list(arg).map(item => item.split(':')[0]).join(', '))
+        case 'calls': $('privacy').checked = a === 'friends'; return
+        case 'social':
+            text('me', username + ' · ' + arg)
+            text('friends', '')
+            for (const entry of list(b)) {
+                const [code, name] = entry.split(':')
+                row('friends', name + ' · ' + code, 'Accept', 'approve ' + code)
+            }
+            for (const entry of list(a)) {
+                const [code, name, status] = entry.split(':')
+                row('friends', name + ' · ' + status, status === 'idle' && 'Call', 'dial ' + code + ' ' + name)
+            }
+            return
+    }
+    if (!phases.has(op)) return
+    if (op !== state) {
+        stopAudio()
+        state = op
+        show('lobby', op === 'idle')
+        show('call', op !== 'idle')
+        show('yes', op === 'incoming' || op === 'confirming')
+        text('yes', op === 'incoming' ? 'Answer' : 'Confirm')
+        text('leave', active() ? 'Leave' : op === 'incoming' ? 'Decline' : 'Cancel')
+        text('phase', phases.get(op))
+        text('partner', arg)
+        show('mute', active())
+        if (op !== 'idle') notice('')
+        if (op === 'incoming') {
+            chime()
+            ring = setInterval(chime, 1900)
+        }
+        if (active()) {
+            startAudio()
+            updateTime()
+        }
+    }
+    text('people', a ? '' : 'Nobody else is available yet.')
+    for (const name of list(a)) row('people', name, 'Call', 'call ' + name)
+    text('rooms', b ? '' : 'No rooms available. Create one in Blocktime or ask for an invite.')
+    for (const room of list(b)) {
+        const [name, count, mode, owner, id] = room.split(':')
+        row('rooms', name + ' · ' + count + ' online · ' + mode, 'Join', 'join ' + id + ' ' + name)
+    }
+}
+function updateTime() {
+    if (!active()) return
+    const left = Math.max(0, Math.ceil((deadline - Date.now())/1000))
+    text('timer', [Math.floor(left/60), left%60].map(n => String(n).padStart(2,'0')).join(':'))
+}
+setInterval(updateTime, 250)
+
+$('signin').onsubmit = async event => {
+    event.preventDefault()
+    if (!window.isSecureContext || !navigator.mediaDevices) return notice('Open this site over HTTPS or localhost for voice.')
+    $('connect').disabled = true
+    notice('Connecting…')
+    try {
+        ctx = new AudioContext({sampleRate:16000})
+        await ctx.resume()
+        await ctx.audioWorklet.addModule('/audio.js')
+        let key = localStorage.getItem('blovoip-key')
+        if (!/^[a-f0-9]{64}$/.test(key)) {
+            key = Array.from(crypto.getRandomValues(new Uint8Array(32)), x => x.toString(16).padStart(2,'0')).join('')
+            localStorage.setItem('blovoip-key', key)
+        }
+        socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/websocket')
+        socket.binaryType = 'arraybuffer'
+        socket.onopen = () => send(JSON.stringify({name:$('name').value, token:$('token').value, key}))
+        socket.onmessage = receive
+        socket.onclose = event => {
+            stopAudio()
+            ctx.close()
+            state = null
+            show('desk', false)
+            show('login', true)
+            $('connect').disabled = false
+            notice(event.reason || 'Disconnected')
+        }
+        notice('')
+    } catch {
+        ctx?.close()
+        $('connect').disabled = false
+        notice('Could not start voice. Check browser audio and site storage permissions.')
+    }
+}
+for (const [form, field, command] of [['dial','target','call'],['request','code','request']]) {
+    $(form).onsubmit = event => {
+        event.preventDefault()
+        ctx.resume()
+        notice('')
+        send(command + ' ' + $(field).value)
+    }
+}
+$('disconnect').onclick = () => socket.close()
+$('privacy').onchange = () => send('privacy ' + ($('privacy').checked ? 'friends' : 'everyone'))
+$('yes').onclick = () => {
+    ctx.resume()
+    send((state === 'incoming' ? 'accept ' : 'confirm ') + nonce)
+}
+$('leave').onclick = () => send(state === 'incoming' ? 'decline ' + nonce : 'leave')
+$('mute').onclick = () => {
+    muted = !muted
+    stream?.getTracks().forEach(t => t.enabled = !muted)
+    text('mute', muted ? 'Unmute' : 'Mute')
+}
+window.addEventListener('pagehide', () => socket?.close())

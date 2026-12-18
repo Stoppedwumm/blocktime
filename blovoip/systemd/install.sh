@@ -26,6 +26,8 @@ install -d -g blovoip -m 0750 "$config"
 python3 -m venv /opt/blovoip/venv
 /opt/blovoip/venv/bin/python -m pip install -r requirements.txt
 install -m 0644 server.py /opt/blovoip/server.py
+install -d -m 0755 /opt/blovoip/site
+install -m 0644 site/* /opt/blovoip/site/
 if [ "$mode" = false ] && [ ! -f "$config/users.json" ]; then
     install -g blovoip -m 0640 users.json "$config/users.json"
 fi

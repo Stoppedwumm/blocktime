@@ -293,6 +293,44 @@ the database with the service stopped.
 
 All players use the same relay URL. The node defaults to private mode.
 
+### Browser calls
+
+Open the relay root (for example https://blovoip.stoppedwumm.net/) in a
+modern browser. Forward the entire hostname through your tunnel, including
+the WebSocket routes. The website runs in the same process and uses the
+same port as the mod. HTTPS or localhost is required for microphone access.
+For a local test, open http://localhost:8080/ on the relay machine.
+
+Enter a username and leave the token blank on public nodes. On private
+nodes use the name and token from the roster. Public usernames are unverified.
+The browser stores a random profile key in site storage. Keep it private.
+Public browser profiles have their own friend code, separate from the mod.
+On private nodes only one connection per account is allowed.
+
+Call a username, pick an available player, or join an existing room.
+The recipient answers and the caller confirms before voice starts.
+Allow microphone access when prompted. Use **Friends and privacy** to
+exchange codes or restrict incoming calls. The browser has no Minecraft
+server identity, so server-only rooms stay hidden.
+
+| Session | Time available |
+| --- | --- |
+| Direct call involving a browser | 10 minutes from confirmation |
+| Group call in a browser | 30 minutes per browser participant from joining |
+| Minecraft direct calls without a browser | Unlimited |
+| Minecraft group participants | Unlimited |
+
+The relay ends an expired direct call for both sides. In groups it removes
+only the expired web participant. Call again or press **Join** for a fresh
+session. No automatic rejoin occurs. The web limits apply to the browser
+protocol. The native protocol remains open to compatible third-party clients.
+
+To update an existing Linux installation, run `sudo sh blovoip/systemd/install.sh`
+from the updated repository root. This restarts the relay and disconnects
+active calls. For Docker, rebuild and recreate the container. Manual installs
+must include the `site/` directory next to `server.py`. No mod update is
+needed for clients already using Blocktime 1.7.0.
+
 ### Native Linux service
 
 For Debian or Ubuntu with systemd and Python 3.10 or later, run from the

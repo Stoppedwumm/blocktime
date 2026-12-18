@@ -14,6 +14,7 @@ import numpy as np
 from aiohttp import web, WSMsgType
 
 ROOM_MODES = {"public", "friends", "server", "private"}
+WEB_LIMITS = {"direct": 600, "room": 1800}
 RING_SECONDS = 30
 CONFIRM_SECONDS = 15
 SAMPLES = 320  # 20 ms at 16 kHz
@@ -21,6 +22,7 @@ SAMPLES = 320  # 20 ms at 16 kHz
 
 class Peer:
     def __init__(self, name, ws):
+        self.browser = False
         self.gains = {}
         self.server = ""
         self.room_protocol = False
@@ -228,6 +230,10 @@ class Relay:
                 else:
                     counts[p.target] += 1
         for p in peers:
+            if p.browser and p.state in WEB_LIMITS and not p.deadline:
+                seconds = WEB_LIMITS[p.state]
+                p.deadline = asyncio.get_running_loop().time() + seconds
+                p.send(f"timer|{seconds}")
             names = sorted(q.name for q in peers if q != p and q.state == "idle")
             rooms = []
             for name, room in self.rooms.items():
@@ -324,6 +330,9 @@ class Relay:
 
     def command(self, p, msg):
         op, _, arg = msg.partition(" ")
+        if p.browser and op not in ("call", "accept", "decline", "confirm", "join", "leave", "privacy", "request", "approve"):
+            p.send("error|Unavailable")
+            return
         if op in ("request", "nearby", "approve", "remove"):
             if op == "nearby":
                 target = self.online.get(arg)
@@ -465,6 +474,16 @@ class Relay:
         loop = asyncio.get_running_loop()
         tick = loop.time()
         while True:
+            expired = False
+            for p in self.online.values():
+                if p.browser and p.state in WEB_LIMITS and loop.time() >= p.deadline:
+                    p.send("expired|" + p.state)
+                    if p.state == "direct":
+                        self.online[p.target].send("notice|Web time limit")
+                    self.leave(p)
+                    expired = True
+            if expired:
+                self.broadcast()
             groups = {}
             for p in self.online.values():
                 if p.state in ("outgoing","confirming") and p.deadline <= loop.time():
@@ -493,36 +512,61 @@ class Relay:
             await asyncio.sleep(tick - loop.time())
 
     async def connect(self, req):
-        name = req.headers.get("X-Player", "")
-        if not self.public:
-            expected = self.users.get(name)
-            auth = req.headers.get("Authorization", "")
-            if not expected or not hmac.compare_digest(auth.encode(), ("Bearer " + expected).encode()):
-                raise web.HTTPUnauthorized()
-            if name in self.online:
-                raise web.HTTPConflict()
+        browser = req.path == "/websocket"
         ws = web.WebSocketResponse(heartbeat=15, max_msg_size=1024, compress=False)
-        await ws.prepare(req)
+        if browser:
+            await ws.prepare(req)
+            try:
+                hello = json.loads(await ws.receive_str(timeout=10))
+                if not isinstance(hello, dict) or not all(isinstance(hello.get(k), str)
+                                                        for k in ("name", "token", "key")):
+                    raise ValueError
+                name, key = hello["name"], hello["key"]
+                if not re.fullmatch(r"[a-zA-Z0-9_]{1,16}", name) or not re.fullmatch("[0-9a-f]{64}", key):
+                    raise ValueError
+                if not self.public and (name not in self.users or not hmac.compare_digest(
+                        hello["token"].encode(), self.users[name].encode())):
+                    raise ValueError
+            except (asyncio.TimeoutError, TypeError, ValueError, RecursionError):
+                await ws.close(code=1008, message=b"Check username and token")
+                return ws
+        else:
+            if req.headers.get("Upgrade", "").lower() != "websocket" and req.path == "/":
+                return await asset(req)
+            name = req.headers.get("X-Player", "")
+            key = req.headers.get("X-Blocktime-Key", "")
+            if not self.public:
+                expected = self.users.get(name)
+                auth = req.headers.get("Authorization", "")
+                if not expected or not hmac.compare_digest(auth.encode(), ("Bearer " + expected).encode()):
+                    raise web.HTTPUnauthorized()
+                if name in self.online:
+                    raise web.HTTPConflict()
+            if "X-Player" not in req.headers and "Origin" in req.headers:
+                raise web.HTTPForbidden()
+            await ws.prepare(req)
         if self.public:
             # Allocate after prepare, with no await before registration.
             taken = {n.lower() for n in self.online}
             while not re.fullmatch(r"[a-zA-Z0-9_]{1,16}", name) or name.lower() in taken:
                 name = "Guest_" + secrets.token_hex(5)
         elif name in self.online:
-            await ws.close()
+            await ws.close(code=1008, message=b"Name already online")
             return ws
         p = Peer(name, ws)
-        p.room_protocol = req.headers.get("X-Blocktime-Rooms") == "1"
+        p.browser = browser
+        p.room_protocol = browser or req.headers.get("X-Blocktime-Rooms") == "1"
         server = req.headers.get("X-Blocktime-Server", "")
-        if re.fullmatch("[0-9a-f]{64}", server):
+        if not browser and re.fullmatch("[0-9a-f]{64}", server):
             p.server = server
-        key = req.headers.get("X-Blocktime-Key", "")
         if re.fullmatch("[0-9a-f]{64}", key):
             identity = "public:" + hashlib.sha256(key.encode()).hexdigest() if self.public else "private:" + name
             if not self.directory.attach(p, identity):
                 await ws.close(code=1008, message=b"Identity already connected")
                 return ws
-        p.calls_v2 = req.headers.get("X-Blocktime-Calls") == "2"
+        if browser:
+            p.send("welcome|" + name)
+        p.calls_v2 = browser or req.headers.get("X-Blocktime-Calls") == "2"
         if p.calls_v2:
             p.send("calls|2|" + ("friends" if p.friends_only else "everyone"))
         self.online[name] = p
@@ -556,6 +600,16 @@ class Relay:
         return ws
 
 
+async def asset(req):
+    # Only explicit routes below can serve files.
+    name = req.path[1:] or "index.html"
+    return web.FileResponse(Path(__file__).parent / "site" / name, headers={
+        "Cache-Control": "no-cache",
+        "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
 async def health(req):
     return web.Response(text="BLOVOIP ready")
 
@@ -570,6 +624,9 @@ def application(users=None, *, public=False, database=":memory:"):
     app.cleanup_ctx.append(relay.audio)
     app.router.add_get("/", relay.connect)
     app.router.add_get("/ws", relay.connect)
+    app.router.add_get("/websocket", relay.connect)
+    for path in ("/app.js", "/audio.js", "/style.css"):
+        app.router.add_get(path, asset)
     app.router.add_get("/health", health)
     return app
 
